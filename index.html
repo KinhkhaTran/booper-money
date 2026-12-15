@@ -13,11 +13,13 @@
 <title>Booper Money — Subscriptions, bills &amp; budget</title>
 <meta name="description" content="Booper Money: track subscriptions, bills, spending and your budget rule in one clean dashboard.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23c4704f'/%3E%3Ctext x='32' y='45' font-family='Georgia,serif' font-size='38' font-weight='700' fill='%23fdfaf2' text-anchor='middle'%3Eb%3C/text%3E%3C/svg%3E">
-<script>/* Face ID gate: hide app before first paint if lock is on */
+<script>/* Auth gates: hide app before first paint — sign-in page when there's
+   no session, Face ID lock when signed in with Face ID on. No data flash. */
 try{var f=JSON.parse(localStorage.getItem("booperFaceId")),ses=localStorage.getItem("booperSyncSession");
-if(f&&f.enabled&&ses)document.documentElement.classList.add("booper-locked");
+if(!ses)document.documentElement.classList.add("booper-signed-out");
+else if(f&&f.enabled)document.documentElement.classList.add("booper-locked");
 var st=JSON.parse(localStorage.getItem("booperMoneyV1"));if(st&&st.theme)document.documentElement.dataset.theme=st.theme;}catch(e){}</script>
-<link rel="stylesheet" href="styles.css?v=16">
+<link rel="stylesheet" href="styles.css?v=17">
 </head>
 <body>
 <div class="ptr" id="ptr" aria-hidden="true">
@@ -90,7 +92,7 @@ var st=JSON.parse(localStorage.getItem("booperMoneyV1"));if(st&&st.theme)documen
 </dialog>
 <div class="toast-wrap" id="toastWrap" aria-live="polite"></div>
 
-<script src="app.js?v=16"></script>
-<script src="sync.js?v=16"></script>
+<script src="app.js?v=17"></script>
+<script src="sync.js?v=17"></script>
 </body>
 </html>

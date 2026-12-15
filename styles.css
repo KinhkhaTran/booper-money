@@ -980,3 +980,39 @@ html.booper-locked .app,html.booper-locked .bottom-nav,html.booper-locked .ptr{v
 .lock-err{color:var(--neg);min-height:18px;margin-top:10px}
 
 .lock-form[hidden]{display:none}
+
+/* ---------- Dedicated sign-in page ---------- */
+html.booper-signed-out .app,html.booper-signed-out .bottom-nav,html.booper-signed-out .ptr{visibility:hidden}
+.signin-screen{position:fixed;inset:0;z-index:210;overflow-y:auto;display:grid;place-items:center;
+  padding:28px 20px calc(28px + env(safe-area-inset-bottom));background:var(--bg)}
+html[data-theme="dark"] .signin-screen{background-image:radial-gradient(rgba(224,180,92,.05) 1px,transparent 1.4px);background-size:14px 14px}
+.signin-blob{position:absolute;width:340px;height:340px;border-radius:50%;background:var(--clay-soft);
+  top:-150px;right:-110px;opacity:.75;pointer-events:none}
+.signin-card{position:relative;width:100%;max-width:380px;text-align:center;background:var(--paper);
+  border:2px solid var(--ink);border-radius:28px;padding:36px 26px 26px;
+  box-shadow:8px 8px 0 rgba(61,44,34,.16)}
+html[data-theme="dark"] .signin-card{border-color:var(--line);box-shadow:8px 8px 0 rgba(0,0,0,.4)}
+.signin-sticker{position:absolute;top:-13px;right:18px;transform:rotate(3deg);
+  background:var(--ochre);color:#3d2c22;font-size:10.5px;font-weight:800;letter-spacing:.08em;
+  padding:5px 11px;border-radius:99px;border:1.5px solid var(--ink)}
+.signin-mark{width:64px;height:64px;border-radius:20px;font-size:34px;margin-bottom:12px}
+.signin-card h1{font-family:var(--serif);font-size:32px;margin:0;letter-spacing:-.01em}
+.signin-card h1 i{color:var(--clay);font-style:normal}
+.signin-welcome{font-family:var(--serif);font-size:19px;margin:10px 0 4px}
+.signin-sub{margin:0 0 6px}
+.signin-form{display:flex;flex-direction:column;text-align:left;margin-top:14px}
+.signin-label{font-size:12.5px;font-weight:750;color:var(--text-2);margin:12px 2px 6px}
+.signin-form .input{width:100%;border-radius:14px;min-height:50px}
+.signin-err{text-align:center;margin:10px 0 2px}
+.signin-btn{width:100%;min-height:52px;font-size:15.5px;margin-top:10px}
+.signin-face{width:100%;min-height:50px;font-size:15px;margin-top:12px}
+.signin-alt{text-align:left;margin-top:18px}
+.signin-alt .sync-form .input{min-width:0}
+.signin-foot{color:var(--text-3);font-size:12px;font-weight:600;margin:20px 0 0}
+.signin-loading{display:flex;align-items:center;justify-content:center;gap:9px;
+  font-weight:700;color:var(--text-2);margin:16px 0 0}
+.signin-spin{display:inline-block;width:16px;height:16px;flex:none;border-radius:50%;
+  border:2.5px solid var(--clay-soft);border-top-color:var(--clay);
+  animation:ptrSpin .8s linear infinite}
+.btn.primary .signin-spin{border-color:rgba(253,250,242,.35);border-top-color:#fdfaf2}
+@media(prefers-reduced-motion:reduce){.signin-spin{animation:none}}

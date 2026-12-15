@@ -109,8 +109,8 @@ window.BooperSync = (() => {
     } catch (e) {
       saveSession(null);
       setStatus("signed-out");
-      toast("Sync session expired — sign in again in Settings.");
-      if (typeof view !== "undefined" && view === "settings") renderSettings();
+      toast("Sync session expired — sign in again.");
+      showSignIn();
       return false;
     }
   }
@@ -149,20 +149,22 @@ window.BooperSync = (() => {
     const parsed = parseHash(location.hash);
     if (!parsed) return false;
     history.replaceState(null, "", location.pathname + location.search);
-    if (parsed.error) { toast("Sign-in link problem: " + parsed.error); return true; }
+    if (parsed.error) { showSignIn({ error: "That sign-in link didn't work — " + parsed.error }); return true; }
     saveSession({ ...parsed, user: null });
     try {
       const res = await api("/auth/v1/user");
       if (!res.ok) throw new Error("user fetch failed");
       const user = await res.json();
       saveSession({ ...parsed, user: { id: user.id, email: user.email } });
+      setMeta({ lastEmail: user.email });
+      hideSignIn(); unlock();
       toast("Signed in — syncing your data");
       await syncNow();
       if (typeof view !== "undefined" && view === "settings") renderSettings();
     } catch (e) {
       saveSession(null);
       setStatus("signed-out");
-      toast("Sign-in didn't finish — try the link again.");
+      showSignIn({ error: "Sign-in didn't finish — try again below." });
     }
     return true;
   }
@@ -171,8 +173,8 @@ window.BooperSync = (() => {
     saveSession(null);
     unlock();
     setStatus("signed-out");
-    toast("Signed out of sync — data stays on this device.");
-    if (typeof view !== "undefined" && view === "settings") renderSettings();
+    toast("Signed out — see you soon.");
+    showSignIn();
   }
 
 
@@ -231,6 +233,8 @@ window.BooperSync = (() => {
       const u = await res.json();
       saveSession({ ...session, user: { id: u.id, email: u.email } });
     }
+    if (session.user?.email) setMeta({ lastEmail: session.user.email });
+    hideSignIn(); unlock();
     setStatus(navigator.onLine ? "synced" : "offline");
     await syncNow();
     if (typeof view !== "undefined" && view === "settings") renderSettings();
@@ -337,6 +341,119 @@ window.BooperSync = (() => {
       allowCredentials: [{ type: "public-key", id: b64uToBuf(c.credentialId) }],
       userVerification: "required", timeout: 60000,
     }});
+  }
+
+
+  /* ---------- Dedicated sign-in page ----------
+     Shown on fresh start with no session and after sign-out (the early
+     inline script in index.html adds .booper-signed-out pre-paint, so no
+     data ever flashes). Settings keeps set-password / Face ID / sign-out. */
+  function hideSignIn() {
+    document.documentElement.classList.remove("booper-signed-out");
+    document.getElementById("signInScreen")?.remove();
+  }
+  function showSignIn(opts = {}) {
+    if (!enabled || session) { hideSignIn(); return; }
+    document.documentElement.classList.add("booper-signed-out");
+    if (document.getElementById("signInScreen")) {
+      if (opts.error) { const e = document.getElementById("siErr"); if (e) e.textContent = opts.error; }
+      return;
+    }
+    const face = faceCfg();
+    const email = meta().lastEmail || face?.email || "";
+    const el = document.createElement("div");
+    el.id = "signInScreen"; el.className = "signin-screen";
+    el.setAttribute("role", "main"); el.setAttribute("aria-label", "Sign in to Booper Money");
+    el.innerHTML = `
+      <div class="signin-blob" aria-hidden="true"></div>
+      <div class="signin-card">
+        <div class="signin-sticker" aria-hidden="true">YOUR MONEY, HANDLED</div>
+        <div class="lock-mark signin-mark" aria-hidden="true">b</div>
+        <h1>booper<i>.</i>money</h1>
+        <p class="signin-welcome">Welcome back</p>
+        <p class="sub signin-sub">Sign in to see your balances, bills and budget — synced from the cloud.</p>
+        ${opts.loading ? `<p class="signin-loading" id="siLoading"><span class="signin-spin" aria-hidden="true"></span>${esc(opts.loading)}</p>` : ""}
+        <form id="siForm" class="signin-form" novalidate>
+          <label class="signin-label" for="siEmail">Email</label>
+          <input class="input" id="siEmail" type="email" required autocomplete="username"
+            inputmode="email" placeholder="you@example.com" value="${esc(email)}">
+          <label class="signin-label" for="siPassword">Password</label>
+          <input class="input" id="siPassword" type="password" required
+            autocomplete="current-password" placeholder="Your password">
+          <p class="sub lock-err signin-err" id="siErr" role="alert">${esc(opts.error || "")}</p>
+          <button class="btn primary signin-btn" type="submit" id="siBtn">Sign in</button>
+        </form>
+        ${face?.enabled ? `<button class="btn signin-face" id="siFaceBtn" type="button">${icon("lock")}Sign in with Face ID</button>` : ""}
+        <details class="sync-alt signin-alt"><summary>No password yet? Email me a sign-in link</summary>
+          <form class="sync-form" id="siMagicForm">
+            <input class="input" id="siMagicEmail" type="email" required autocomplete="email"
+              placeholder="you@example.com" aria-label="Email for sign-in link" value="${esc(email)}">
+            <button class="btn" type="submit" id="siMagicBtn">Email me a link</button>
+          </form>
+          <p class="sub">Heads up: the link opens in your browser, not this installed app.
+          Once you're in, set a password in Settings so you never need it again.</p>
+        </details>
+        <p class="signin-foot">Private by design — your data syncs to your own cloud account.</p>
+      </div>`;
+    document.body.appendChild(el);
+    const errEl = document.getElementById("siErr");
+    const err = m => { errEl.textContent = m; };
+    const friendly = e => /invalid login credentials/i.test(e.message || "")
+      ? "That email and password don't match — check them and try again."
+      : (e.message || "Sign-in failed — try again.");
+    const busy = (on, label) => {
+      for (const id of ["siBtn", "siFaceBtn", "siMagicBtn"]) {
+        const b = document.getElementById(id); if (b) b.disabled = on;
+      }
+      const btn = document.getElementById("siBtn");
+      btn.innerHTML = on ? `<span class="signin-spin" aria-hidden="true"></span>${label}` : "Sign in";
+    };
+    document.getElementById("siForm").onsubmit = async e => {
+      e.preventDefault(); err("");
+      const em = document.getElementById("siEmail").value.trim();
+      const pw = document.getElementById("siPassword").value;
+      if (!em || !pw) { err("Enter your email and password."); return; }
+      busy(true, "Signing in…");
+      try {
+        await signInPassword(em, pw);
+        toast("Signed in — syncing your data");
+      } catch (e2) { err(friendly(e2)); busy(false); }
+    };
+    const faceBtn = document.getElementById("siFaceBtn");
+    if (faceBtn) faceBtn.onclick = async () => {
+      err(""); busy(true, "Checking Face ID…");
+      try {
+        if (face.mode !== "supabase") {
+          await faceIdAssertion();
+          err("Face ID unlocks the app once you're signed in — enter your password this time.");
+          busy(false); return;
+        }
+        const r = await signInSupabasePasskey();
+        if (r === "disabled") { err("Passkey sign-in isn't available — use your password."); busy(false); }
+        else toast("Signed in with Face ID");
+      } catch (e2) {
+        err(e2.name === "NotAllowedError" ? "Face ID was cancelled — try again or use your password."
+          : friendly(e2));
+        busy(false);
+      }
+    };
+    document.getElementById("siMagicForm").onsubmit = async e => {
+      e.preventDefault(); err("");
+      const em = document.getElementById("siMagicEmail").value.trim();
+      if (!em) { err("Enter your email for the sign-in link."); return; }
+      const btn = document.getElementById("siMagicBtn");
+      btn.disabled = true; btn.textContent = "Sending…";
+      try {
+        await sendMagicLink(em);
+        setMeta({ lastEmail: em });
+        btn.textContent = "Link sent ✓ check your email";
+      } catch (e2) {
+        err(e2.message || "Couldn't send the link — try again.");
+        btn.disabled = false; btn.textContent = "Email me a link";
+      }
+    };
+    if (!opts.loading && !email) document.getElementById("siEmail").focus({ preventScroll: true });
+    else if (!opts.loading) document.getElementById("siPassword").focus({ preventScroll: true });
   }
 
   /* ---------- Lock screen (Face ID gate) ---------- */
@@ -489,27 +606,11 @@ window.BooperSync = (() => {
     const face = faceCfg();
     if (!session) return `
     <div class="card mt"><h2>Sync</h2>
-      <p class="sub">Sign in right here in the app — no email-link detour to Safari.
-      Same data on phone and computer, and the morning bank refresh lands automatically.</p>
-      <form class="sync-form sync-stack" id="pwForm">
-        <input class="input" id="pwEmail" type="email" required autocomplete="username"
-          placeholder="you@example.com" aria-label="Email">
-        <input class="input" id="pwPassword" type="password" required
-          autocomplete="current-password" placeholder="Password" aria-label="Password">
-        <button class="btn primary" type="submit" id="pwSend">Sign in</button>
-      </form>
-      <div class="flex" style="margin-top:10px">
-        <button class="btn" id="passkeyBtn" type="button">${icon("lock")}Sign in with Face ID</button>
+      <p class="sub">You're signed out. Sign in on the welcome screen — password or
+      Face ID, right inside the app, no email-link detour to Safari.</p>
+      <div class="flex" style="margin-top:14px">
+        <button class="btn primary" id="goSignInBtn" type="button">Go to sign-in</button>
       </div>
-      <details class="sync-alt"><summary>No password yet? Email me a sign-in link</summary>
-        <form class="sync-form" id="syncForm">
-          <input class="input" id="syncEmail" type="email" required autocomplete="email"
-            placeholder="you@example.com" aria-label="Email for sign-in link">
-          <button class="btn" type="submit" id="syncSend">Email me a link</button>
-        </form>
-        <p class="sub">Heads up: the link opens in your browser, not this installed app.
-        Once you're in, set a password below so you never need it again.</p>
-      </details>
       <p class="sub" id="syncStatusLine">${esc(statusText())}</p>
     </div>`;
     return `
@@ -547,6 +648,8 @@ window.BooperSync = (() => {
     </div>`;
   }
   function bindCard() {
+    const goSi = document.getElementById("goSignInBtn");
+    if (goSi) goSi.onclick = () => showSignIn();
     const form = document.getElementById("syncForm");
     if (form) form.onsubmit = async e => {
       e.preventDefault();
@@ -634,16 +737,19 @@ window.BooperSync = (() => {
   const dot = document.getElementById("syncDot");
   if (dot) dot.onclick = () => go("settings");
   setStatus(status);
-  showLock();
+  if (enabled && !session)
+    showSignIn(location.hash.includes("access_token") ? { loading: "Finishing sign-in…" } : {});
+  else showLock();
   window.addEventListener("online", () => { if (session) syncNow(); });
   window.addEventListener("offline", () => { if (session) setStatus("offline"); });
   if (enabled) {
     handleAuthReturn().then(returned => {
       if (!returned && session) syncNow();
+      else if (!session && !document.getElementById("signInScreen")) showSignIn();
     });
   }
 
-  return { enabled, onSave, cardHTML, bindCard, syncNow, signInPassword, setPassword, enableFaceId, disableFaceId, showLock,
+  return { enabled, onSave, cardHTML, bindCard, syncNow, signInPassword, setPassword, enableFaceId, disableFaceId, showLock, showSignIn,
     get status() { return status; },
     get signedIn() { return !!session; },
     _test: { decide, parseHash, b64uToBuf, bufToB64u, decodeOptions, credToJSON, faceCfg, get status() { return status; } } };

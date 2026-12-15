@@ -90,10 +90,18 @@ same job as the transaction merge so devices adopt both at once.
 Magic links open in Safari, leaving the installed PWA signed out/stale, so
 sign-in moved inside the app:
 
+- **Dedicated sign-in page:** fresh start with no session (and after
+  sign-out / session expiry) shows a full-screen branded sign-in page —
+  email+password, Face ID button when registered, magic link collapsed as
+  fallback. The inline pre-paint script hides the app when signed out, so
+  no data flashes. With a session, Face ID lock screen as before (or
+  straight in if Face ID is off). Settings keeps set-password, Face ID
+  enable/disable, sync-now and sign-out.
 - **Password (primary):** Settings → Sync → set password while signed in
   (`PUT /auth/v1/user`, works from a magic-link session — no email needed),
-  then email+password sign-in in-app
+  then email+password sign-in on the sign-in page
   (`POST /auth/v1/token?grant_type=password`). Password is never stored/logged.
+  Last-used email is remembered (`booperSyncMeta.lastEmail`) and prefilled.
 - **Face ID unlock (local gate):** Settings → Enable Face ID creates a
   platform WebAuthn credential on the device (`booperFaceId` in localStorage:
   credential id + email only). App shows a lock screen on open and after

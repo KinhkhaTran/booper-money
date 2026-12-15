@@ -1968,7 +1968,7 @@ $("#sidePaydaySub").innerHTML=`${esc(state.income.label)}<br>${money(state.incom
     else if(outcome==="offline")toast("You're offline — showing saved data");
     else if(outcome==="error")toast("Couldn't reach the cloud — showing saved data");
     else if(outcome==="signed-out"||outcome==="local")
-      toast("Refreshed on this device — sign in in Settings to sync");
+      toast("Refreshed on this device — sign in to sync");
     /* "adopt" already toasted from syncNow */
     setTimeout(()=>{refreshing=false;wasReady=false;settle(0)},reducedMotion?120:480);
   }
