@@ -1910,7 +1910,7 @@ $("#sidePaydaySub").innerHTML=`${esc(state.income.label)}<br>${money(state.incom
 (function initPullToRefresh(){
   const ptr=$("#ptr"),label=$("#ptrLabel"),arc=$("#ptrArc"),wrap=$(".main-wrap");
   if(!ptr||!wrap||!("ontouchstart" in window))return;
-  const THRESHOLD=112;                /* damped px needed to trigger (~148px raw — deliberately long pull) */
+  const THRESHOLD=195;                /* damped px needed to trigger (~305px raw — wayyy longer pull, per Kinhkha) */
   const HOLD=58;                      /* indicator rest offset while refreshing */
   let startX=0,startY=0,tracking=false,pulling=false,refreshing=false,wasReady=false,pull=0;
   const vibrate=ms=>{try{navigator.vibrate&&navigator.vibrate(ms)}catch(e){}};
@@ -1990,7 +1990,7 @@ $("#sidePaydaySub").innerHTML=`${esc(state.income.label)}<br>${money(state.incom
     }
     if(dy<=0){pull=0;paint();return}
     e.preventDefault();                     /* own the gesture: no native PTR/rubber-band */
-    pull=145*(1-Math.exp(-dy/100));         /* stronger resistance, caps ~145px; 80px raw ≈80 damped (cancels), ~148px raw arms */
+    pull=260*(1-Math.exp(-dy/220));         /* heavy resistance, caps ~260px so indicator keeps following; 150px raw ≈129 damped, 220≈164 (both cancel), ~305px raw arms, 340≈205 */
     paint();
   },{passive:false});
   const end=()=>{
