@@ -1,28 +1,26 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0a0a0b">
+<meta name="theme-color" content="#f6efe3">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Booper Money">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-192.png">
 <title>Booper Money — Subscriptions, bills &amp; budget</title>
 <meta name="description" content="Booper Money: track subscriptions, bills, spending and your budget rule in one clean dashboard.">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23131316'/%3E%3Crect x='14' y='30' width='8' height='20' rx='3' fill='%2332d583'/%3E%3Crect x='28' y='20' width='8' height='30' rx='3' fill='%2332d583' opacity='.65'/%3E%3Crect x='42' y='12' width='8' height='38' rx='3' fill='%2332d583' opacity='.4'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23c4704f'/%3E%3Ctext x='32' y='45' font-family='Georgia,serif' font-size='38' font-weight='700' fill='%23fdfaf2' text-anchor='middle'%3Eb%3C/text%3E%3C/svg%3E">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
 <div class="app">
   <aside class="sidebar">
     <div class="brand">
-      <div class="brand-mark" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="12" width="4" height="9" rx="1.6"/><rect x="10" y="7" width="4" height="14" rx="1.6" opacity=".65"/><rect x="17" y="3" width="4" height="18" rx="1.6" opacity=".4"/></svg>
-      </div>
-      <div class="brand-text"><strong>Booper Money</strong><span>Your money, handled</span></div>
+      <div class="brand-mark" aria-hidden="true">b</div>
+      <div class="brand-text"><strong>booper<i style="color:var(--clay);font-style:normal">.</i>money</strong><span>Your money, handled</span></div>
     </div>
     <nav class="nav" id="nav" aria-label="Primary">
       <button data-view="dashboard" class="active"><span class="ic" data-icon="home"></span>Dashboard</button>
@@ -42,7 +40,7 @@
 
   <div class="main-wrap">
     <header class="topbar">
-      <h1 id="viewTitle">Dashboard</h1>
+      <div><div class="logo" id="viewTitle">booper<i>.</i>money</div><div class="top-date" id="topDate"></div></div>
       <div class="top-actions">
         <button class="icon-btn" id="quickAdd" aria-label="Add"><span class="ic" data-icon="plus"></span></button>
         <button class="avatar-btn" id="settingsBtn" aria-label="Settings">K</button>

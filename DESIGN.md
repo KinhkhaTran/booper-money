@@ -1,34 +1,67 @@
 # Booper Money — Design Reference
 
-Direction: **quiet surfaces, loud numbers** (per Claude design review, Dec 14 2026).
+Direction: **F2 "Clay & Cream, Fresh"** — chosen by Kinhkha Dec 14, 2026 after
+comparing concepts A–G/F1–F3 (`concepts/`). Clay & cream editorial (concept F)
+with concept A/D freshness injected: chunky solid-clay hero, sticker, ticker;
+boutique calm below the hero. Replaces the earlier "quiet surfaces, loud
+numbers" zinc/mint system, which he rejected as too quiet.
 
-## Tokens
-- Surfaces: page `#08090B` → cards `#121418` → raised `#191C21`; 1px borders `rgba(255,255,255,.07)`; no gradients, no card shadows in dark mode
-- Accent `#3DD68C` (dark) / `#087F45` (light) — money-in, savings, primary action ONLY
-- Type: system font, weights 400–600, sentence-case labels, tabular-nums everywhere, dimmed cents
-- Radii 8/12/16, 4pt spacing grid, 44px tap targets, safe-area insets
+## Tokens (light — default)
+- Sand background `#f6efe3`, paper cards `#fdfaf2`, inset/day `#f3ead8`,
+  hairlines `#e6d9c4` / rowlines `#efe3cf`
+- Ink `#3d2c22`, secondary `#6d5747`, muted `#9a8574`
+- Clay `#c4704f`, clay-deep `#a5573a` (primary actions), clay-soft `#f3ddd0`
+- Olive `#7d8560` / soft `#e4e6d2` (positive/saved), ochre `#d9a441` /
+  soft `#f6e8c8` (warn/sticker), rose `#c98a7d` (spent segment)
+- Radii 12/18/26/32, cards 1.5px border + offset shadow `0 5px 0 rgba(61,44,34,.08)`
+- Type: Georgia serif for display (hero number, section/card headings, KPI
+  values, row amounts, calendar days); system sans for UI text; tabular-nums;
+  dimmed cents, superscript $/cents on the hero
+
+## Dark theme (F3 espresso adaptation)
+- Background `#241a14` (subtle ochre dot grain), paper `#32241b`, ink cream
+  `#f3e9d7`, clay brightens to `#d98a63`, olive `#a9b183`, ochre `#e0b45c`
+- Same layout/components; hero uses clay-deep with near-black border
+- Existing installs were switched to F2 light once (`meta.f2Theme`);
+  the Settings toggle sticks after that
+
+## Signature components
+- **Hero**: solid clay card, 2.5px ink border, `0 8px 0` offset shadow,
+  rotated ochre "ON TRACK ✓" sticker (TIGHT/OVER variants), cream serif
+  safe-to-spend number, ink "$X / day" pill, paycheck split bar
+  (Invest/Emerg./Fixed/Spent/Safe) with legend, paynote line. Tap = breakdown.
+- **Ticker**: ink pill strip — PAYCHECK / SUBS / SAVING with olive/ochre/clay values
+- **One thing to do**: clay-soft action card, paper tag pill, serif headline,
+  full-width clay-deep pill button (nearest cancel deadline / trial end)
+- **Coming up**: paper card, 48px pastel circle monograms (serif letter),
+  name + weekday/date, serif −amount with $/yr beneath; charges until payday
+- **Month calendar**: roomy full-width card, 48px day cells, heat shading
+  (olive→ochre→clay) from *daily* variable transactions only — never fake
+  daily values from aggregate totals — bill-due dots, clay today with ink ring
+- **This month tiles**: food pace bar + subscription color dots, serif totals
+- **Bottom nav**: floating ink pill, ochre-soft active tab; sidebar nav pills
+  with ink active state on desktop. Dashboard is a centered 780px editorial
+  column on desktop; other views use the full width.
+- Buttons/inputs/segmented controls are pills; sheets are paper with serif
+  titles; toasts are ink pills.
 
 ## Principles
-1. Three flat surface levels; depth from borders + lightness steps
-2. Color carries exactly one meaning; nav/avatars neutral, avatars = 14% tint of merchant hue
-3. Numbers are the hero; labels small and gray
-4. Native iPhone first: full-bleed tab bar, bottom sheets, slim rows → detail sheet
-5. Motion confirms, never decorates (80–320ms, transform/opacity only)
+1. Fresh on top, calm below: one loud clay hero, then quiet paper cards
+2. Easy on the eyes: warm sand/cream, no neon, no bright green
+3. Serif = money & headings; sans = labels & body
+4. Data honesty: heat/pace/notes computed from tracked data, ~ on approximates
+5. Safe-to-spend is the hero number; status sticker derives from the same math;
+   cancelling items are action rows, never normal charges
+6. Motion confirms, never decorates (transform/opacity, reduced-motion safe)
 
 ## Current design reference
-Screenshots of the live design: `docs/design-reference/mobile-dashboard.png`,
-`docs/design-reference/mobile-subdetail.png`. Match these before inventing new patterns.
+`concepts/concept-f2.html` + `concepts/f2.png` (chosen mockup),
+`concepts/concept-f3.html` (dark palette source), live screenshots
+`shots/f2-*.png`. Match these before inventing new patterns.
 
 ## Skills in this repo (.claude/skills/)
 frontend-design (Anthropic), impeccable, web-design-guidelines (Vercel),
 emil-design-eng, brainstorming, systematic-debugging, test-driven-development,
-verification-before-completion (obra/superpowers). Use them for any UI/code change;
-screenshot-verify at 390px and 1280px before shipping.
-
-## Safe-to-spend + lifecycle (Dec 14, 2026 gap-analysis pass)
-- Hero is one number: safe to spend until payday, $/day sub-line, thin progress bar,
-  status pill from the same number; tap for the breakdown. One filled CTA max on Home,
-  only for a deadline inside ~48h.
-- Cancelling items are amber Needs-action rows, never normal charges in Coming up.
-- Coming-up rows: slim, grouped by day, hairline inset dividers, cap 4 + See all.
-- Sentence-case labels throughout; single-letter monograms; ~ prefix on approximate amounts.
+verification-before-completion (obra/superpowers), reverse-engineer-anything.
+Use them for any UI/code change; screenshot-verify at 390px and 1280px
+(light + dark) before shipping.

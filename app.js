@@ -91,8 +91,8 @@ const ICONS={
 };
 const icon=(name,cls="")=>`<span class="ic ${cls}" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]||""}</svg></span>`;
 
-/* Muted categorical palette — tinted avatar chips, chart series */
-const COLORS=["#5ec8a5","#6fa8dc","#b49af0","#e0b15e","#e58bb1","#e58e7a","#5fb8b0","#a8c256","#9aa3ad"];
+/* Clay & cream categorical palette — tinted avatar chips, chart series */
+const COLORS=["#c4704f","#7d8560","#d9a441","#c98a7d","#a9b183","#a5573a","#8a9a7b","#b08968","#7d6a8a"];
 const colorFor=name=>COLORS[[...name].reduce((a,c)=>a+c.charCodeAt(0),0)%COLORS.length];
 /* Single-letter monogram */
 const initials=name=>(name.replace(/[^A-Za-z]/g,"")[0]||"•").toUpperCase();
@@ -116,10 +116,10 @@ const guideFor=name=>GUIDES[name]||{url:"https://www.google.com/search?q="+encod
 const SCHEMA_VERSION=2;
 function seed(){return{
   schemaVersion:SCHEMA_VERSION,
-  theme:"dark",
+  theme:"light",
   budget:{investing:25,emergency:15,essentials:50,fun:10},
   income:{amount:3193.14,frequency:"biweekly",next:"2026-12-25",label:"Capital One payroll"},
-  meta:{lastBackupAt:null,lastEditAt:null,icsGeneratedAt:null,icsStale:false},
+  meta:{lastBackupAt:null,lastEditAt:null,icsGeneratedAt:null,icsStale:false,f2Theme:true},
   subs:[
     {id:uid(),name:"Claude (Anthropic)",amount:100,cycle:"monthly",next:"2026-12-16",category:"AI tools",status:"active",note:"Max plan",lastCharged:"2026-11-16"},
     {id:uid(),name:"EXOS Capital One Fitness",amount:25,cycle:"monthly",next:"2027-01-03",category:"Health",status:"active",note:"",lastCharged:"2026-12-03"},
@@ -157,6 +157,7 @@ function migrate(s){
   out.budget={...seed().budget,...(s.budget||{})};
   out.income={...seed().income,...(s.income||{})};
   out.meta={lastBackupAt:null,lastEditAt:null,icsGeneratedAt:null,icsStale:false,...(s.meta||{})};
+  if(!out.meta.f2Theme){out.theme="light";out.meta.f2Theme=true}
   out.subs=(s.subs||[]).map(x=>{
     const sub={...x};
     if(STATUS_MAP[sub.status])sub.status=STATUS_MAP[sub.status];
@@ -341,7 +342,7 @@ function donut(entries){
   return `<svg class="donut-svg" width="176" height="176" viewBox="0 0 180 180" role="img" aria-label="Spending by category">
     <circle cx="90" cy="90" r="${R}" fill="none" stroke="var(--inset)" stroke-width="17"/>${segs}
     <text x="90" y="85" text-anchor="middle" fill="var(--text-3)" font-size="10.5" font-weight="650" letter-spacing="1.2">THIS MONTH</text>
-    <text x="90" y="112" text-anchor="middle" fill="var(--text)" font-size="26" font-weight="700" letter-spacing="-.5">${money0(total)}</text></svg>`;
+    <text x="90" y="112" text-anchor="middle" fill="var(--text)" font-family="Georgia,serif" font-size="27" font-weight="700" letter-spacing="-.5">${money0(total)}</text></svg>`;
 }
 function duePill(next){
   const d=daysUntil(next);
@@ -398,27 +399,25 @@ function runCounters(scope){$$(scope+" .countup").forEach(countUp)}
 
 /* ---------- Dashboard ---------- */
 function comingRow(x){
+  const when=dparse(x.next).toLocaleDateString("en-US",{weekday:"long",month:"short",day:"numeric"});
+  const rel=relDay(x.next);
+  const sub=x.cycle==="yearly"?"annual fee":`${money0(yearlyOf(x))} / yr`;
   return `<div class="coming-row">
-    <span class="avatar sm" style="--c:${colorFor(x.name)}">${initials(x.name)}</span>
-    <span class="coming-main"><strong>${esc(x.name)}</strong></span>
+    <span class="avatar" style="--c:${colorFor(x.name)}">${initials(x.name)}</span>
+    <span class="coming-main"><strong>${esc(x.name)}</strong><small>${rel==="today"||rel==="tomorrow"?rel[0].toUpperCase()+rel.slice(1)+" · ":""}${when}</small></span>
     ${duePill(x.next)}
-    <span class="coming-amt">${amtHTML(x)}</span>
+    <span class="coming-amt">−${amtHTML(x)}<small>${sub}</small></span>
   </div>`;
 }
 function comingHtml(up){
-  if(!up.length)return emptyState("calendar","Nothing due","No bills or renewals in the next two weeks.");
+  if(!up.length)return emptyState("calendar","Nothing due","No charges between you and payday.");
   const shown=comingExpanded?up:up.slice(0,4);
-  let html="",lastDay="";
-  shown.forEach(x=>{
-    if(x.next!==lastDay){lastDay=x.next;
-      html+=`<div class="day-head">${dparse(x.next).toLocaleDateString("en-US",{weekday:"short",month:"short",day:"numeric"})}<span>${relDay(x.next)}</span></div>`}
-    html+=comingRow(x);
-  });
+  let html=shown.map(comingRow).join("");
   if(up.length>4)html+=`<button class="see-all" onclick="comingExpanded=!comingExpanded;renderDashboard()">${comingExpanded?"Show less":`See all ${up.length}`}</button>`;
   return html;
 }
-function needsActionHtml(){
-  const na=needsAction();
+function needsActionHtml(excludeId){
+  const na=needsAction().filter(n=>n.sub.id!==excludeId);
   if(!na.length)return"";
   return `<div class="needs-action"><div class="needs-head">${icon("alert")}Needs action</div>
     ${na.map(({sub:s,deadline,missed})=>`<button type="button" class="action-row ${missed?"missed":""}" onclick="openSubDetail('${s.id}')">
@@ -443,50 +442,130 @@ function openSafeBreakdown(){
     <div class="break-row total"><span>Safe to spend</span><strong class="${s.safe<0?"neg":"pos"}">${s.safe<0?"−":""}${money(Math.abs(s.safe))}</strong></div>
     <p class="sub" style="margin-top:12px">That's <b>${s.perDay<0?"−":""}${money(Math.abs(s.perDay))}/day</b> for the next ${s.daysLeft} days. Cancelling-marked subscriptions don't count as fixed — they're in Needs action until verified.</p>`);
 }
+/* Dashboard month calendar — heat from daily variable transactions only
+   (aggregate period totals are not broken into fake daily values);
+   dots mark bills/renewals/deadlines due that day. */
+function monthCalendarHtml(food){
+  const y=TODAY.getFullYear(),m=TODAY.getMonth();
+  const mStart=new Date(y,m,1),mEnd=new Date(y,m+1,0),dim=mEnd.getDate();
+  const daily={};
+  state.txns.filter(t=>!t.fixedCost&&!t.periodStart).forEach(t=>{
+    const d=dparse(t.date);
+    if(d>=mStart&&d<=mEnd)daily[t.date]=(daily[t.date]||0)+t.amount;
+  });
+  const maxDay=Math.max(0,...Object.values(daily));
+  const due=new Set();
+  const mark=(x)=>occurrencesBetween(x,TODAY>mStart?TODAY:mStart,mEnd).forEach(iso=>due.add(iso));
+  state.bills.forEach(mark);activeSubs().forEach(mark);
+  cancellingSubs().forEach(s=>{const d=s.cancel?.deadline;if(d&&dparse(d)>=TODAY&&dparse(d)<=mEnd)due.add(d)});
+  let cells="";
+  for(let i=0;i<mStart.getDay();i++)cells+='<div class="mday blank"></div>';
+  for(let d=1;d<=dim;d++){
+    const iso=diso(new Date(y,m,d)),amt=daily[iso]||0;
+    let cls="";
+    if(iso===diso(TODAY))cls="today";
+    else if(amt>0&&maxDay>0){const r=amt/maxDay;cls=r<=.33?"s1":r<=.66?"s2":r<=.85?"s3":"s4"}
+    else if(d>TODAY.getDate())cls="future";
+    cells+=`<div class="mday ${cls}" ${amt?`title="${money(amt)} spent"`:""}><span>${d}</span><span class="dots">${due.has(iso)?"<i></i>":""}</span></div>`;
+  }
+  const monthName=TODAY.toLocaleDateString("en-US",{month:"long"});
+  const nextCharge=upcoming(60)[0];
+  const heaviest=Object.entries(daily).sort((a,b)=>b[1]-a[1])[0];
+  const note=heaviest
+    ?`<b>Heaviest day: ${dfmt(heaviest[0])}</b> at ${money(heaviest[1])} of variable spending.${nextCharge?` Next charge: ${esc(nextCharge.name)}, ${relDay(nextCharge.next)}.`:""}`
+    :`Daily spending isn't broken out yet — add transactions and heavier days will shade darker.${nextCharge?` Next charge: <b>${esc(nextCharge.name)}</b>, ${relDay(nextCharge.next)}.`:""}`;
+  return `<h2 class="sec">${monthName}, so far</h2>
+  <div class="sub2">${maxDay>0?"Darker days were heavier spending days":"A dot marks a bill coming due"}</div>
+  <div class="calcard">
+    <div class="calhead"><b>${monthName} ${y}</b><span class="num">${food>0?money(food)+" on food":money0(variableSpent(mStart,TODAY))+" variable"}</span></div>
+    <div class="calsub">A dot marks a bill coming due</div>
+    <div class="dow-row">${["S","M","T","W","T","F","S"].map(d=>`<div>${d}</div>`).join("")}</div>
+    <div class="month-cal">${cells}</div>
+    <div class="cal-legend2">
+      ${maxDay>0?`<span><i style="background:var(--olive-soft)"></i>light</span>
+      <span><i style="background:var(--ochre-soft)"></i>medium</span>
+      <span><i style="background:var(--clay-soft)"></i>heavy</span>`:""}
+      <span><i style="background:var(--ink)"></i>bill due</span>
+      <span><i style="background:var(--clay)"></i>today</span></div>
+    <div class="calnote">${note}</div>
+  </div>`;
+}
 function renderDashboard(){
   const s=safeToSpend();
   const subs=subsMonthly(),bills=billsMonthly();
   const mStart=new Date(TODAY.getFullYear(),TODAY.getMonth(),1);
+  const mEnd=new Date(TODAY.getFullYear(),TODAY.getMonth()+1,0);
   const spent=variableSpent(mStart,TODAY);
-  const up=upcoming(14),al=alerts();
+  const food=state.txns.filter(t=>t.category==="Food & drink"&&!t.fixedCost)
+    .reduce((x,t)=>x+txnAmountIn(t,mStart,TODAY),0);
+  const funBudget=incomeMonthly()*state.budget.fun/100;
+  const foodPct=funBudget?food/funBudget*100:0;
+  const daysLeftMonth=mEnd.getDate()-TODAY.getDate();
+  const al=alerts();
   const cats=topCats(categoryTotals(TODAY)),catTotal=cats.reduce((a,[,v])=>a+v,0)||1;
   const perCheck=state.income.amount;
   const buckets=[
-    ["Investing",state.budget.investing,COLORS[0]],["Emergency fund",state.budget.emergency,COLORS[1]],
-    ["Essentials",state.budget.essentials,COLORS[2]],["Fun",state.budget.fun,COLORS[3]]];
+    ["Investing",state.budget.investing,"#7d8560"],["Emergency fund",state.budget.emergency,"#a9b183"],
+    ["Essentials",state.budget.essentials,"#c4704f"],["Fun",state.budget.fun,"#d9a441"]];
   const over=s.safe<0;
-  const status=over?["Over budget","red"]:s.safe<s.paycheck*.15?["Tight","amber"]:["On track","green"];
-  const remainingPct=Math.max(0,Math.min(100,s.safe/Math.max(s.paycheck-s.savings,1)*100));
-  /* One filled CTA max, only for a deadline inside ~48h */
-  const urgent=needsAction().find(n=>!n.sub.cancel?.doneAt&&daysUntil(n.deadline)<=2)
-    ||state.subs.filter(x=>x.status==="trial"&&x.trialEndsAt&&daysUntil(x.trialEndsAt)<=2)
-      .map(x=>({sub:x,deadline:x.trialEndsAt}))[0];
+  const status=over?["OVER","over"]:s.safe<s.paycheck*.15?["TIGHT","tight"]:["ON TRACK ✓",""];
+  /* Paycheck split bar: savings rule + fixed + spent + safe, scaled to fit */
+  const seg=[["Invest "+state.budget.investing+"%",state.budget.investing,"#7d8560"],
+    ["Emerg. "+state.budget.emergency+"%",state.budget.emergency,"#a9b183"],
+    ["Fixed",s.fixed/s.paycheck*100,"#fdfaf2"],
+    ["Spent",s.variable/s.paycheck*100,"#c98a7d"],
+    ["Safe",Math.max(s.safe,0)/s.paycheck*100,"#d9a441"]];
+  const segTotal=seg.reduce((a,[,v])=>a+v,0)||1;
+  const heroNum=moneyHTML(Math.abs(s.safe)).replace("$",'<span class="dollar">$</span>');
+  /* One thing to do: nearest cancel deadline / trial end */
+  const action=needsAction().find(n=>!n.sub.cancel?.doneAt)
+    ||state.subs.filter(x=>x.status==="trial"&&x.trialEndsAt)
+      .sort((a,b)=>a.trialEndsAt.localeCompare(b.trialEndsAt))
+      .map(x=>({sub:x,deadline:x.trialEndsAt,missed:daysUntil(x.trialEndsAt)<0}))[0];
   $("#view-dashboard").innerHTML=`
   ${backupBanner()}
-  <div class="grid two mb">
-    <div>
-      <button type="button" class="card hero" onclick="openSafeBreakdown()" aria-label="Safe to spend breakdown">
-        <span class="hero-top"><span class="hero-label">Safe to spend until ${dfmt(s.nextPayday)}</span>
-          <span class="pill ${status[1]}"><span class="dot-live"></span>${status[0]}</span></span>
-        <span class="hero-big ${over?"neg":""}">${over?`Over by ${moneyHTML(Math.abs(s.safe))}`:moneyHTML(s.safe)}</span>
-        <span class="hero-sub">${over?"−":""}${money(Math.abs(s.perDay))}/day for ${s.daysLeft} days · after savings, fixed bills &amp; spending since ${dfmt(s.lastPayday)}</span>
-        <span class="hero-bar"><i class="${over?"neg-fill":""}" style="--w:${over?100:remainingPct}%"></i></span>
-      </button>
-      ${urgent?`<button class="btn primary hero-cta" onclick="openSubDetail('${urgent.sub.id}')">${icon("scissors")}Cancel ${esc(urgent.sub.name)} by ${dfmt(urgent.deadline)}</button>`:""}
-    </div>
-    <div class="card">
-      <div class="card-head"><div><h2>Coming up</h2><p class="sub">Next 14 days · ${money0(up.reduce((a,x)=>a+x.amount,0))} scheduled</p></div></div>
-      ${needsActionHtml()}
-      <div class="coming-list">${comingHtml(up)}</div>
-    </div>
+  <button type="button" class="card hero" onclick="openSafeBreakdown()" aria-label="Safe to spend breakdown">
+    <span class="sticker ${status[1]}">${status[0].replace(" ","<br>")}</span>
+    <span class="hero-kicker">${over?"Over budget until":"Safe to spend until"} ${dfmt(s.nextPayday)}
+      <small>payday in ${s.daysLeft} day${s.daysLeft===1?"":"s"}</small></span>
+    <span class="hero-big">${over?"−":""}${heroNum}</span>
+    <span class="hero-sub">that's <b>${over?"−":""}${money(Math.abs(s.perDay))} / day</b></span>
+    <span class="split">${seg.map(([,v,c])=>`<div style="width:${v/segTotal*100}%;background:${c}"></div>`).join("")}</span>
+    <span class="splitlab">${seg.map(([l,,c])=>`<span><i style="background:${c}"></i>${l}</span>`).join("")}</span>
+    <span class="paynote">From your ${money(s.paycheck)} paycheck · ${money0(s.variable)} spent since ${dfmt(s.lastPayday)} · ${money0(s.fixed)} fixed still due</span>
+  </button>
+  <div class="ticker"><span>PAYCHECK <b class="o num">${money(s.paycheck)}</b></span><span>SUBS <b class="y num">${money(subs)}/mo</b></span><span>SAVING <b class="c">${s.savingsPct}%</b></span></div>
+  ${action?`<h2 class="sec">One thing to do</h2>
+  <div class="sub2">${action.missed?"Deadline missed —":"Before"} ${dparse(action.deadline).toLocaleDateString("en-US",{weekday:"long",month:"short",day:"numeric"})}</div>
+  <div class="action-card"><span class="tag">Saves ${money0(yearlyOf(action.sub))} a year</span>
+    <h3>Cancel ${esc(action.sub.name)}</h3>
+    <p>Kill it before the ${amtText(action.sub)} charge hits on ${dfmt(nextOccurrence(action.sub))}.${action.sub.name==="Rocket Money"?" You're literally using its replacement right now.":""}</p>
+    <button class="btn primary" onclick="openSubDetail('${action.sub.id}')">Cancel it now</button></div>`:""}
+  <h2 class="sec">Coming up <small>until payday · ${money0(s.fixed)}</small></h2>
+  <div class="sub2">${s.fixedItems.length} charge${s.fixedItems.length===1?"":"s"} between you and payday</div>
+  <div class="card" style="padding-top:6px;padding-bottom:6px">
+    ${needsActionHtml(action?action.sub.id:null)}
+    <div class="coming-list">${comingHtml(s.fixedItems)}</div>
   </div>
-  <div class="grid kpis mb">
-    <div class="card kpi"><span class="label">Subscriptions</span><div class="value"><span class="countup" data-value="${subs}" data-format="money">${money(subs)}</span><small>/mo</small></div><span class="delta">${activeSubs().length} active · ${money0(subs*12)}/year</span></div>
-    <div class="card kpi"><span class="label">Bills</span><div class="value"><span class="countup" data-value="${bills}" data-format="money0">${money0(bills)}</span><small>/mo</small></div><span class="delta">Rent, auto, insurance &amp; more</span></div>
-    <div class="card kpi"><span class="label">Spent this month</span><div class="value"><span class="countup" data-value="${spent}" data-format="money0">${money0(spent)}</span></div><span class="delta">Variable only — fixed bills counted separately</span></div>
-    <div class="card kpi"><span class="label">Cancel savings</span><div class="value pos">${moneyHTML(savedSaveM())}<small>/mo saved</small></div><span class="delta">${money(pendingSaveM())}/mo pending verification</span></div>
+  ${monthCalendarHtml(food)}
+  <h2 class="sec">This month</h2>
+  <div class="sub2">Where ${TODAY.toLocaleDateString("en-US",{month:"long"})} is going</div>
+  <div class="duo">
+    <div class="tile"><div class="t">Food &amp; drink</div>
+      <div><div class="big num">${money(food)}</div>
+      <div class="foodbar"><i style="width:${Math.min(foodPct,100)}%"></i></div>
+      <small>${Math.round(foodPct)}% of your ${money0(funBudget)} fun budget, with ${daysLeftMonth} days to go</small></div></div>
+    <div class="tile"><div class="t">Subscriptions</div>
+      <div><div class="big num">${money(subs)}</div>
+      <div class="subdots">${activeSubs().map((x,i)=>`<i style="background:${COLORS[i%COLORS.length]}"></i>`).join("")}</div>
+      <small>a month across ${activeSubs().length} services — ${money0(subs*12)} a year</small></div></div>
   </div>
-  <div class="grid two">
+  <div class="grid three mt">
+    <div class="card kpi"><span class="label">Bills</span><div class="value">${money0(bills)}<small>/mo</small></div><span class="delta">Rent, auto, insurance &amp; more</span></div>
+    <div class="card kpi"><span class="label">Spent this month</span><div class="value">${money0(spent)}</div><span class="delta">Variable only — fixed bills counted separately</span></div>
+    <div class="card kpi savings"><span class="label">Cancel savings</span><div class="value pos">${moneyHTML(savedSaveM())}<small>/mo saved</small></div><span class="delta">${money(pendingSaveM())}/mo pending verification</span></div>
+  </div>
+  <div class="grid two mt">
     <div class="card"><h2>Spending by category</h2><p class="sub">${TODAY.toLocaleDateString("en-US",{month:"long"})} variable spending</p>
       <div class="stacked-wrap">${stackedBar(cats)}</div>
       <div class="donut-wrap">${donut(cats)}<div class="legend">
@@ -1053,13 +1132,14 @@ function updateBadges(){
 function render(){
   $$(".view").forEach(el=>el.classList.toggle("active",el.id==="view-"+view));
   $$("#nav button,#bottomNav button").forEach(b=>b.classList.toggle("active",b.dataset.view===view));
-  $("#viewTitle").textContent=TITLES[view];
+  $("#viewTitle").innerHTML=view==="dashboard"?'booper<i>.</i>money':TITLES[view];
+  $("#topDate").textContent=TODAY.toLocaleDateString("en-US",{weekday:"long",month:"long",day:"numeric"});
   RENDER[view]();
   updateBadges();
 }
 function applyTheme(){
   document.documentElement.dataset.theme=state.theme;
-  document.querySelector('meta[name="theme-color"]').content=state.theme==="dark"?"#0a0a0b":"#f7f7f8";
+  document.querySelector('meta[name="theme-color"]').content=state.theme==="dark"?"#241a14":"#f6efe3";
 }
 function toggleTheme(){state.theme=state.theme==="dark"?"light":"dark";save(false);applyTheme();if(view==="settings")renderSettings()}
 $$("[data-icon]").forEach(el=>el.innerHTML=icon(el.dataset.icon).replace(/^<span class="ic " aria-hidden="true">|<\/span>$/g,""));
