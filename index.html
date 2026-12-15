@@ -42,6 +42,7 @@
       </div>
       <div class="top-actions">
         <button class="icon-btn" id="themeBtn" aria-label="Toggle theme"></button>
+        <button class="avatar-btn" id="settingsBtn" aria-label="Settings">K</button>
         <button class="btn primary" id="quickAdd"><span class="ic" data-icon="plus"></span>Add</button>
       </div>
     </header>
@@ -64,16 +65,15 @@
   <button data-view="bills"><span class="ic" data-icon="calendar"></span>Bills</button>
   <button data-view="spending"><span class="ic" data-icon="chart"></span>Spend</button>
   <button data-view="insights"><span class="ic" data-icon="sparkles"></span>Insights</button>
-  <button data-view="settings"><span class="ic" data-icon="settings"></span>More</button>
 </nav>
 
-<div class="modal-backdrop" id="modalBackdrop" hidden>
-  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+<dialog class="modal-dialog" id="modalDialog" aria-labelledby="modalTitle">
+  <div class="modal">
     <div class="modal-grab" aria-hidden="true"></div>
     <div class="modal-head"><h2 id="modalTitle">Modal</h2><button class="icon-btn" id="modalClose" aria-label="Close"></button></div>
     <div id="modalBody"></div>
   </div>
-</div>
+</dialog>
 <div class="toast-wrap" id="toastWrap" aria-live="polite"></div>
 
 <script src="app.js"></script>
