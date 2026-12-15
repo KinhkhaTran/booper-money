@@ -84,3 +84,29 @@ for Chase / Capital One / Marcus, rebuild the list in the shape above, then
 `python3 ~/workspace/custom-connectors/custom.supabase-booper-money/bin/booper_state.py set-accounts <accounts.json>`
 (GET-merge-upsert, bumps `meta.lastEditAt`, verifies by re-GET). Run it in the
 same job as the transaction merge so devices adopt both at once.
+
+## Auth upgrade: password + Face ID (Dec 14, 2026)
+
+Magic links open in Safari, leaving the installed PWA signed out/stale, so
+sign-in moved inside the app:
+
+- **Password (primary):** Settings → Sync → set password while signed in
+  (`PUT /auth/v1/user`, works from a magic-link session — no email needed),
+  then email+password sign-in in-app
+  (`POST /auth/v1/token?grant_type=password`). Password is never stored/logged.
+- **Face ID unlock (local gate):** Settings → Enable Face ID creates a
+  platform WebAuthn credential on the device (`booperFaceId` in localStorage:
+  credential id + email only). App shows a lock screen on open and after
+  5 min in background; password is the fallback. Honest scope: it guards the
+  app/session/data already on that phone; it cannot mint a cloud session.
+- **Supabase passkeys (beta, server-verified):** implemented against
+  `POST /auth/v1/passkeys/{registration,authentication}/{options,verify}`.
+  Currently **disabled on this project** (verified Dec 14, 2026:
+  `404 passkey_disabled`), so Enable Face ID falls back to the local gate and
+  passkey sign-in explains itself. To turn on real passkeys: dashboard →
+  Authentication → Passkeys → enable, RP display name "Booper Money",
+  RP ID `kinhkhatran.github.io`, origin `https://kinhkhatran.github.io`.
+  Then re-tap Enable Face ID (registers server passkey; mode stored as
+  "supabase") and "Sign in with Face ID" works signed-out too. Note: changing
+  RP ID later invalidates registered passkeys; API is experimental.
+- Magic link remains as a collapsed fallback in Settings.

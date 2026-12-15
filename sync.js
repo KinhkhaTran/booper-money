@@ -12,7 +12,10 @@
  * Full walkthrough: docs/supabase-sync.md
  *
  * No SDK/CDN: plain fetch against GoTrue (/auth/v1) + PostgREST (/rest/v1).
- * Auth is an email magic link; the session returns in the URL hash.
+ * Auth: email+password inside the app (primary — no Safari detour), Supabase
+ * passkeys when the project has them enabled (Authentication -> Passkeys,
+ * beta), a local Face ID/WebAuthn unlock gate for the installed PWA, and the
+ * email magic link kept as fallback.
  * Conflict rule: last-write-wins by state.meta.lastEditAt; the overwritten
  * local state is kept in localStorage "booperMoneyBackup" before adopting.
  */
@@ -31,6 +34,7 @@ window.BooperSync = (() => {
   const SESSION_KEY = "booperSyncSession";
   const META_KEY = "booperSyncMeta";
   const BACKUP_KEY = "booperMoneyBackup";
+  const FACE_KEY = "booperFaceId"; // {credentialId,email,mode:"supabase"|"local",enabled}
 
   let session = null;
   try { session = JSON.parse(localStorage.getItem(SESSION_KEY)); } catch (e) { session = null; }
@@ -165,10 +169,227 @@ window.BooperSync = (() => {
   async function signOut() {
     try { await api("/auth/v1/logout", { method: "POST" }, false); } catch (e) {}
     saveSession(null);
+    unlock();
     setStatus("signed-out");
     toast("Signed out of sync — data stays on this device.");
     if (typeof view !== "undefined" && view === "settings") renderSettings();
   }
+
+
+  /* ---------- Auth: password + passkey/Face ID ---------- */
+  const faceCfg = () => { try { return JSON.parse(localStorage.getItem(FACE_KEY)); } catch (e) { return null; } };
+  const saveFaceCfg = c => { try {
+    if (c) localStorage.setItem(FACE_KEY, JSON.stringify(c));
+    else localStorage.removeItem(FACE_KEY);
+  } catch (e) {} };
+  const webauthnOK = () => !!(window.PublicKeyCredential && navigator.credentials);
+  async function platformAuthOK() {
+    try { return webauthnOK() &&
+      await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable(); }
+    catch (e) { return false; }
+  }
+  const b64uToBuf = str => {
+    const b = atob(String(str).replace(/-/g, "+").replace(/_/g, "/")
+      .padEnd(Math.ceil(String(str).length / 4) * 4, "="));
+    return Uint8Array.from(b, c => c.charCodeAt(0)).buffer;
+  };
+  const bufToB64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf)))
+    .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  function credToJSON(cred) {
+    if (cred.toJSON) { try { return cred.toJSON(); } catch (e) {} }
+    const r = cred.response, out = { id: cred.id, rawId: bufToB64u(cred.rawId),
+      type: cred.type, response: { clientDataJSON: bufToB64u(r.clientDataJSON) },
+      clientExtensionResults: cred.getClientExtensionResults ? cred.getClientExtensionResults() : {} };
+    if (r.attestationObject) out.response.attestationObject = bufToB64u(r.attestationObject);
+    if (r.authenticatorData) out.response.authenticatorData = bufToB64u(r.authenticatorData);
+    if (r.signature) out.response.signature = bufToB64u(r.signature);
+    if (r.userHandle) out.response.userHandle = bufToB64u(r.userHandle);
+    if (r.getTransports) out.response.transports = r.getTransports();
+    return out;
+  }
+  /* Server options use base64url strings; the browser API wants buffers. */
+  function decodeOptions(o) {
+    const out = { ...o, challenge: b64uToBuf(o.challenge) };
+    if (o.user) out.user = { ...o.user, id: b64uToBuf(o.user.id) };
+    for (const k of ["excludeCredentials", "allowCredentials"])
+      if (o[k]) out[k] = o[k].map(c => ({ ...c, id: b64uToBuf(c.id) }));
+    return out;
+  }
+  async function authErr(res, fallback) {
+    const body = await res.json().catch(() => ({}));
+    const e = new Error(body.msg || body.message || body.error_description || fallback);
+    e.code = body.error_code || body.code || "";
+    return e;
+  }
+  async function adoptTokenResponse(t) {
+    saveSession({ access_token: t.access_token, refresh_token: t.refresh_token,
+      expires_at: Math.floor(Date.now() / 1000) + (t.expires_in || 3600),
+      user: t.user ? { id: t.user.id, email: t.user.email } : null });
+    if (!session.user) {
+      const res = await api("/auth/v1/user");
+      if (!res.ok) throw new Error("user fetch failed");
+      const u = await res.json();
+      saveSession({ ...session, user: { id: u.id, email: u.email } });
+    }
+    setStatus(navigator.onLine ? "synced" : "offline");
+    await syncNow();
+    if (typeof view !== "undefined" && view === "settings") renderSettings();
+  }
+  /* Password sign-in happens entirely inside the app — the installed PWA
+     never has to hand off to Safari/mail the way a magic link does. */
+  async function signInPassword(email, password) {
+    const res = await fetch(cfg.url + "/auth/v1/token?grant_type=password", {
+      method: "POST",
+      headers: { apikey: cfg.anon, "Content-Type": "application/json" },
+      body: JSON.stringify({ email, password }),
+    });
+    if (!res.ok) throw await authErr(res, "Sign-in failed (" + res.status + ")");
+    await adoptTokenResponse(await res.json());
+  }
+  /* Set/change password from the current session (magic-link session counts),
+     so no email round-trip is needed to bootstrap password login. */
+  async function setPassword(password) {
+    if (!(await sessionFresh())) throw new Error("Session expired — sign in again first.");
+    const res = await api("/auth/v1/user", { method: "PUT",
+      body: JSON.stringify({ password }) });
+    if (!res.ok) throw await authErr(res, "Couldn't set password (" + res.status + ")");
+  }
+  /* Supabase passkeys (beta): real server-verified WebAuthn, but only when
+     enabled per-project in Authentication -> Passkeys with RP id =
+     kinhkhatran.github.io. Returns "disabled" when the project has it off. */
+  async function registerSupabasePasskey() {
+    const res = await api("/auth/v1/passkeys/registration/options", { method: "POST", body: "{}" });
+    if (!res.ok) {
+      const e = await authErr(res, "Passkey registration unavailable");
+      if (e.code === "passkey_disabled" || res.status === 404) return "disabled";
+      throw e;
+    }
+    const data = await res.json();
+    const cred = await navigator.credentials.create({ publicKey: decodeOptions(data.options) });
+    const v = await api("/auth/v1/passkeys/registration/verify", { method: "POST",
+      body: JSON.stringify({ challenge_id: data.challenge_id, credential: credToJSON(cred) }) });
+    if (!v.ok) throw await authErr(v, "Passkey verify failed");
+    return cred.id;
+  }
+  async function signInSupabasePasskey() {
+    const res = await fetch(cfg.url + "/auth/v1/passkeys/authentication/options", {
+      method: "POST",
+      headers: { apikey: cfg.anon, "Content-Type": "application/json" }, body: "{}" });
+    if (!res.ok) {
+      const e = await authErr(res, "Passkey sign-in unavailable");
+      if (e.code === "passkey_disabled" || res.status === 404) return "disabled";
+      throw e;
+    }
+    const data = await res.json();
+    const cred = await navigator.credentials.get({ publicKey: decodeOptions(data.options) });
+    const v = await fetch(cfg.url + "/auth/v1/passkeys/authentication/verify", {
+      method: "POST",
+      headers: { apikey: cfg.anon, "Content-Type": "application/json" },
+      body: JSON.stringify({ challenge_id: data.challenge_id, credential: credToJSON(cred) }) });
+    if (!v.ok) throw await authErr(v, "Passkey sign-in failed");
+    await adoptTokenResponse(await v.json());
+    return "ok";
+  }
+  /* Local Face ID gate: a platform credential created on this device. It
+     unlocks the app UI (session + data already on-device); it is NOT a
+     server sign-in and cannot mint a session — password/magic-link do that.
+     That distinction is stated in the Settings copy. */
+  async function registerLocalFaceId() {
+    const email = session?.user?.email || "";
+    const cred = await navigator.credentials.create({ publicKey: {
+      challenge: crypto.getRandomValues(new Uint8Array(32)),
+      rp: { name: "Booper Money", id: location.hostname },
+      user: { id: new TextEncoder().encode(session.user.id), name: email, displayName: email },
+      pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }],
+      authenticatorSelection: { authenticatorAttachment: "platform",
+        residentKey: "preferred", userVerification: "required" },
+      timeout: 60000, attestation: "none",
+    }});
+    return cred.id;
+  }
+  async function enableFaceId() {
+    if (!session) throw new Error("Sign in first, then enable Face ID.");
+    if (!(await platformAuthOK()))
+      throw new Error("Face ID / biometrics aren't available in this browser.");
+    let mode = "local", credentialId = null;
+    try {
+      const r = await registerSupabasePasskey();
+      if (r !== "disabled") { mode = "supabase"; credentialId = r; }
+    } catch (e) {
+      if (e.name === "NotAllowedError") throw new Error("Face ID setup was cancelled.");
+      /* fall through to the local gate */
+    }
+    if (mode === "local") {
+      try { credentialId = await registerLocalFaceId(); }
+      catch (e) { throw new Error(e.name === "NotAllowedError"
+        ? "Face ID setup was cancelled." : "Couldn't set up Face ID on this device."); }
+    }
+    saveFaceCfg({ credentialId, email: session.user.email, mode, enabled: true });
+    return mode;
+  }
+  function disableFaceId() { saveFaceCfg(null); unlock(); }
+  async function faceIdAssertion() {
+    const c = faceCfg();
+    if (!c?.credentialId) throw new Error("Face ID isn't set up on this device.");
+    await navigator.credentials.get({ publicKey: {
+      challenge: crypto.getRandomValues(new Uint8Array(32)),
+      rpId: location.hostname,
+      allowCredentials: [{ type: "public-key", id: b64uToBuf(c.credentialId) }],
+      userVerification: "required", timeout: 60000,
+    }});
+  }
+
+  /* ---------- Lock screen (Face ID gate) ---------- */
+  let locked = false, hiddenAt = 0;
+  function lockNeeded() { const c = faceCfg(); return !!(c?.enabled && session); }
+  function unlock() {
+    locked = false;
+    document.documentElement.classList.remove("booper-locked");
+    document.getElementById("lockScreen")?.remove();
+  }
+  function showLock() {
+    if (locked || !lockNeeded()) return;
+    locked = true;
+    document.documentElement.classList.add("booper-locked");
+    const el = document.createElement("div");
+    el.id = "lockScreen"; el.className = "lock-screen";
+    el.innerHTML = `
+      <div class="lock-card">
+        <div class="lock-mark" aria-hidden="true">b</div>
+        <h2>booper<i>.</i>money</h2>
+        <p class="sub">Locked. Unlock with Face ID, or use your password.</p>
+        <button class="btn primary lock-btn" id="lockFaceBtn">Unlock with Face ID</button>
+        <form id="lockPwForm" class="lock-form" hidden>
+          <input class="input" id="lockPw" type="password" required
+            autocomplete="current-password" placeholder="Password" aria-label="Password">
+          <button class="btn primary" type="submit">Unlock</button>
+        </form>
+        <button class="btn ghost" id="lockPwToggle" type="button">Use password instead</button>
+        <p class="sub lock-err" id="lockErr" role="alert"></p>
+      </div>`;
+    document.body.appendChild(el);
+    const err = m => { document.getElementById("lockErr").textContent = m; };
+    document.getElementById("lockFaceBtn").onclick = async () => {
+      try { await faceIdAssertion(); unlock(); toast("Unlocked"); }
+      catch (e) { err("Face ID didn't go through — try again or use your password."); }
+    };
+    document.getElementById("lockPwToggle").onclick = () => {
+      document.getElementById("lockPwForm").hidden = false;
+      document.getElementById("lockPw").focus();
+    };
+    document.getElementById("lockPwForm").onsubmit = async e => {
+      e.preventDefault();
+      const email = session?.user?.email || faceCfg()?.email || "";
+      try {
+        await signInPassword(email, document.getElementById("lockPw").value);
+        unlock(); toast("Unlocked");
+      } catch (err2) { err(err2.message || "Wrong password."); }
+    };
+  }
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) hiddenAt = Date.now();
+    else if (hiddenAt && Date.now() - hiddenAt > 5 * 60e3) showLock(); // re-lock after 5 min away
+  });
 
   /* ---------- Sync core ---------- */
   /* Pure decision, unit-testable: which side wins? */
@@ -265,15 +486,30 @@ window.BooperSync = (() => {
       it turns on once the project keys are added. Until then everything stays on this device,
       and Export/Import backup above moves your data by hand.</p>
     </div>`;
+    const face = faceCfg();
     if (!session) return `
     <div class="card mt"><h2>Sync</h2>
-      <p class="sub">Sign in to sync this device with the cloud copy — same data on phone and
-      computer, and the morning bank refresh lands automatically. No password: we email you a link.</p>
-      <form class="sync-form" id="syncForm">
-        <input class="input" id="syncEmail" type="email" required autocomplete="email"
-          placeholder="you@example.com" aria-label="Email for sign-in link">
-        <button class="btn primary" type="submit" id="syncSend">Email me a sign-in link</button>
+      <p class="sub">Sign in right here in the app — no email-link detour to Safari.
+      Same data on phone and computer, and the morning bank refresh lands automatically.</p>
+      <form class="sync-form sync-stack" id="pwForm">
+        <input class="input" id="pwEmail" type="email" required autocomplete="username"
+          placeholder="you@example.com" aria-label="Email">
+        <input class="input" id="pwPassword" type="password" required
+          autocomplete="current-password" placeholder="Password" aria-label="Password">
+        <button class="btn primary" type="submit" id="pwSend">Sign in</button>
       </form>
+      <div class="flex" style="margin-top:10px">
+        <button class="btn" id="passkeyBtn" type="button">${icon("lock")}Sign in with Face ID</button>
+      </div>
+      <details class="sync-alt"><summary>No password yet? Email me a sign-in link</summary>
+        <form class="sync-form" id="syncForm">
+          <input class="input" id="syncEmail" type="email" required autocomplete="email"
+            placeholder="you@example.com" aria-label="Email for sign-in link">
+          <button class="btn" type="submit" id="syncSend">Email me a link</button>
+        </form>
+        <p class="sub">Heads up: the link opens in your browser, not this installed app.
+        Once you're in, set a password below so you never need it again.</p>
+      </details>
       <p class="sub" id="syncStatusLine">${esc(statusText())}</p>
     </div>`;
     return `
@@ -284,6 +520,29 @@ window.BooperSync = (() => {
       <div class="flex" style="margin-top:14px">
         <button class="btn primary" id="syncNowBtn">${icon("refresh")}Sync now</button>
         <button class="btn" id="syncOutBtn">Sign out</button>
+      </div>
+      <div class="sync-sub">
+        <h3>Password sign-in</h3>
+        <p class="sub">Set a password so you can sign in inside the app — no more
+        email links opening Safari while the home-screen app stays stale.</p>
+        <form class="sync-form sync-stack" id="setPwForm">
+          <input class="input" id="newPw" type="password" required minlength="8"
+            autocomplete="new-password" placeholder="New password (8+ characters)" aria-label="New password">
+          <input class="input" id="newPw2" type="password" required minlength="8"
+            autocomplete="new-password" placeholder="Confirm password" aria-label="Confirm password">
+          <button class="btn primary" type="submit" id="setPwBtn">Set password</button>
+        </form>
+      </div>
+      <div class="sync-sub">
+        <h3>Face ID unlock</h3>
+        <p class="sub">${face?.enabled
+          ? `On for this device${face.mode === "supabase" ? " (Supabase passkey)" : ""}. The app locks on open and after 5 minutes away; your password always works as fallback.`
+          : `Lock the app behind Face ID on this device. Honest fine print: this guards the app on this phone — your session and data already live here — while your password is what signs you in to the cloud.`}</p>
+        <div class="flex" style="margin-top:10px">
+          ${face?.enabled
+            ? `<button class="btn" id="faceOffBtn" type="button">Turn off Face ID</button>`
+            : `<button class="btn primary" id="faceOnBtn" type="button">${icon("lock")}Enable Face ID</button>`}
+        </div>
       </div>
     </div>`;
   }
@@ -300,9 +559,71 @@ window.BooperSync = (() => {
         btn.textContent = "Link sent ✓";
       } catch (err) {
         toast(err.message || "Couldn't send the link — try again.");
-        btn.disabled = false; btn.textContent = "Email me a sign-in link";
+        btn.disabled = false; btn.textContent = "Email me a link";
       }
     };
+    const pwForm = document.getElementById("pwForm");
+    if (pwForm) pwForm.onsubmit = async e => {
+      e.preventDefault();
+      const btn = document.getElementById("pwSend");
+      btn.disabled = true; btn.textContent = "Signing in…";
+      try {
+        await signInPassword(document.getElementById("pwEmail").value.trim(),
+          document.getElementById("pwPassword").value);
+        toast("Signed in — syncing your data");
+      } catch (err) {
+        toast(err.message || "Sign-in failed — check email and password.");
+        btn.disabled = false; btn.textContent = "Sign in";
+      }
+    };
+    const pk = document.getElementById("passkeyBtn");
+    if (pk) pk.onclick = async () => {
+      pk.disabled = true;
+      try {
+        const r = await signInSupabasePasskey();
+        if (r === "disabled")
+          toast(faceCfg()?.enabled
+            ? "Face ID here unlocks the app once signed in — use your password this time."
+            : "Passkey sign-in isn't enabled yet — use your password.");
+        else toast("Signed in with Face ID");
+      } catch (err) {
+        toast(err.name === "NotAllowedError" ? "Face ID was cancelled."
+          : (err.message || "Face ID sign-in failed — use your password."));
+      } finally { pk.disabled = false; }
+    };
+    const setPw = document.getElementById("setPwForm");
+    if (setPw) setPw.onsubmit = async e => {
+      e.preventDefault();
+      const a = document.getElementById("newPw").value;
+      const b = document.getElementById("newPw2").value;
+      if (a !== b) { toast("Passwords don't match."); return; }
+      const btn = document.getElementById("setPwBtn");
+      btn.disabled = true; btn.textContent = "Saving…";
+      try {
+        await setPassword(a);
+        setPw.reset();
+        toast("Password set — you can sign in inside the app now");
+        btn.textContent = "Password set ✓";
+      } catch (err) {
+        toast(err.message || "Couldn't set password — try again.");
+        btn.disabled = false; btn.textContent = "Set password";
+      }
+    };
+    const faceOn = document.getElementById("faceOnBtn");
+    if (faceOn) faceOn.onclick = async () => {
+      faceOn.disabled = true; faceOn.textContent = "Setting up Face ID…";
+      try {
+        const mode = await enableFaceId();
+        toast(mode === "supabase" ? "Face ID passkey registered"
+          : "Face ID unlock is on for this device");
+        renderSettings();
+      } catch (err) {
+        toast(err.message || "Couldn't enable Face ID.");
+        faceOn.disabled = false; faceOn.textContent = "Enable Face ID";
+      }
+    };
+    const faceOff = document.getElementById("faceOffBtn");
+    if (faceOff) faceOff.onclick = () => { disableFaceId(); toast("Face ID unlock off"); renderSettings(); };
     const now = document.getElementById("syncNowBtn");
     if (now) now.onclick = async () => { now.disabled = true; await syncNow(); now.disabled = false; };
     const out = document.getElementById("syncOutBtn");
@@ -313,6 +634,7 @@ window.BooperSync = (() => {
   const dot = document.getElementById("syncDot");
   if (dot) dot.onclick = () => go("settings");
   setStatus(status);
+  showLock();
   window.addEventListener("online", () => { if (session) syncNow(); });
   window.addEventListener("offline", () => { if (session) setStatus("offline"); });
   if (enabled) {
@@ -321,8 +643,8 @@ window.BooperSync = (() => {
     });
   }
 
-  return { enabled, onSave, cardHTML, bindCard, syncNow,
+  return { enabled, onSave, cardHTML, bindCard, syncNow, signInPassword, setPassword, enableFaceId, disableFaceId, showLock,
     get status() { return status; },
     get signedIn() { return !!session; },
-    _test: { decide, parseHash, get status() { return status; } } };
+    _test: { decide, parseHash, b64uToBuf, bufToB64u, decodeOptions, credToJSON, faceCfg, get status() { return status; } } };
 })();

@@ -953,3 +953,30 @@ html[data-theme="dark"] .ptr.is-ready .ptr-label{color:var(--clay)}
   .ptr.is-refreshing .ptr-arc{animation:none}
   .ptr-animating,.main-wrap.ptr-animating{transition:none}
 }
+
+/* ---------- Password / Face ID (sync auth upgrade) ---------- */
+.sync-stack{flex-direction:column;align-items:stretch}
+.sync-stack .input{flex:none;width:100%;border-radius:14px}
+.sync-alt{margin-top:16px}
+.sync-alt summary{cursor:pointer;font-weight:700;font-size:13.5px;color:var(--text-2);padding:6px 0}
+.sync-alt .sub{margin-top:8px}
+.sync-sub{margin-top:20px;padding-top:16px;border-top:1.5px solid var(--line)}
+.sync-sub h3{font-family:var(--serif);font-size:17px;margin:0 0 6px}
+html.booper-locked .app,html.booper-locked .bottom-nav,html.booper-locked .ptr{visibility:hidden}
+.lock-screen{position:fixed;inset:0;z-index:200;display:grid;place-items:center;padding:24px;
+  background:var(--bg,#f6efe3)}
+.lock-card{width:100%;max-width:340px;text-align:center;background:var(--paper);
+  border:1.5px solid var(--line);border-radius:24px;padding:32px 24px;
+  box-shadow:6px 6px 0 var(--line)}
+.lock-mark{width:56px;height:56px;margin:0 auto 14px;display:grid;place-items:center;
+  border-radius:18px;background:var(--clay);color:#fdfaf2;
+  font-family:var(--serif);font-size:30px;font-weight:700}
+.lock-card h2{font-family:var(--serif);font-size:26px;margin:0 0 8px}
+.lock-card h2 i{color:var(--clay);font-style:normal}
+.lock-btn{width:100%;margin-top:18px;min-height:50px;font-size:15px}
+.lock-form{display:flex;flex-direction:column;gap:10px;margin-top:14px}
+.lock-form .input{width:100%}
+.lock-card .ghost{margin-top:10px}
+.lock-err{color:var(--neg);min-height:18px;margin-top:10px}
+
+.lock-form[hidden]{display:none}
