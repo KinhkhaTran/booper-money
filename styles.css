@@ -102,7 +102,13 @@ html[data-theme="dark"] .nav button.active{background:var(--ochre-soft);color:va
 .topbar{position:sticky;top:0;z-index:30;display:flex;justify-content:space-between;align-items:center;gap:16px;
   padding:20px clamp(20px,3.5vw,40px) 12px;
   background:color-mix(in srgb,var(--bg) 86%,transparent);
-  -webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
+  -webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);
+  transition:transform .34s var(--ease),opacity .25s var(--ease);will-change:transform}
+/* auto-hide header: slides up out of view on scroll down, returns on
+   scroll up. Transform only, so the sticky box keeps its space and
+   content never jumps. Height includes the top safe-area padding. */
+.topbar.topbar-hidden{transform:translateY(calc(-100% - 2px));
+  opacity:0;pointer-events:none}
 .logo{font-family:var(--serif);font-size:25px;font-weight:700;letter-spacing:-.01em;line-height:1.1}
 .logo i{color:var(--clay);font-style:normal}
 .top-date{font-size:13px;font-weight:650;color:var(--text-3);margin-top:2px}
@@ -577,11 +583,7 @@ html[data-theme="dark"] .empty-icon{color:var(--clay)}
   .bottom-nav{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));
     position:fixed;left:16px;right:16px;bottom:calc(14px + env(safe-area-inset-bottom));z-index:50;
     padding:9px 6px;background:var(--navbg);border-radius:99px;
-    box-shadow:0 14px 34px rgba(61,44,34,.32);
-    transition:transform .34s var(--ease),opacity .25s var(--ease);will-change:transform}
-  /* auto-hide: slides down out of view on scroll down, returns on scroll up */
-  .bottom-nav.nav-hidden{transform:translateY(calc(100% + 28px + env(safe-area-inset-bottom)));
-    opacity:0;pointer-events:none}
+    box-shadow:0 14px 34px rgba(61,44,34,.32)}
   .bottom-nav button{display:flex;flex-direction:column;align-items:center;gap:2px;
     min-height:48px;padding:7px 2px;border-radius:99px;
     color:var(--navmut);font-size:11px;font-weight:750;

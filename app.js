@@ -1135,7 +1135,7 @@ function deleteItem(kind,id){
 /* ---------- Shell ---------- */
 const TITLES={dashboard:"Dashboard",subs:"Subscriptions",bills:"Bills",spending:"Spending",insights:"Insights",settings:"Settings"};
 const RENDER={dashboard:renderDashboard,subs:renderSubs,bills:renderBills,spending:renderSpending,insights:renderInsights,settings:renderSettings};
-function go(v){view=v;render();$("#bottomNav")?.classList.remove("nav-hidden");
+function go(v){view=v;render();$(".topbar")?.classList.remove("topbar-hidden");
   window.scrollTo({top:0,behavior:reducedMotion?"auto":"smooth"})}
 function updateBadges(){
   const sb=$("#navSubBadge"),ib=$("#navInsightBadge");
@@ -1157,25 +1157,26 @@ function applyTheme(){
 function toggleTheme(){state.theme=state.theme==="dark"?"light":"dark";save(false);applyTheme();if(view==="settings")renderSettings()}
 $$("[data-icon]").forEach(el=>el.innerHTML=icon(el.dataset.icon).replace(/^<span class="ic " aria-hidden="true">|<\/span>$/g,""));
 $$("#nav button,#bottomNav button").forEach(b=>b.onclick=()=>go(b.dataset.view));
-/* Auto-hiding bottom nav: slides away scrolling down, returns scrolling
-   up, and always shows near the top/bottom of the page. */
-(function initAutoHideNav(){
-  const nav=$("#bottomNav");if(!nav)return;
+/* Auto-hiding header: slides up out of view scrolling down, returns
+   scrolling up, and always shows near the top of the page. The bottom
+   nav stays fixed and visible at all times. */
+(function initAutoHideHeader(){
+  const bar=$(".topbar");if(!bar)return;
   let anchor=window.scrollY,ticking=false;
-  const show=()=>nav.classList.remove("nav-hidden");
+  const show=()=>bar.classList.remove("topbar-hidden");
   function update(){
     ticking=false;
     const y=Math.max(0,window.scrollY);
     const max=document.documentElement.scrollHeight-window.innerHeight;
-    if(y<=72||max<=0||max-y<=24){show();anchor=y;return}
+    if(y<=72||max<=0){show();anchor=y;return}
     const dy=y-anchor;
-    if(dy>10&&y>96){nav.classList.add("nav-hidden");anchor=y}
+    if(dy>10&&y>96){bar.classList.add("topbar-hidden");anchor=y}
     else if(dy<-10){show();anchor=y}
   }
   window.addEventListener("scroll",()=>{
     if(!ticking){ticking=true;requestAnimationFrame(update)}
   },{passive:true});
-  nav.addEventListener("focusin",show);
+  bar.addEventListener("focusin",show);
   window.addEventListener("resize",()=>{anchor=window.scrollY;show()},{passive:true});
 })();
 $("#settingsBtn").onclick=()=>go("settings");
