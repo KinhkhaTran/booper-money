@@ -866,31 +866,53 @@ button.budget-btn .bar{display:block;position:relative;margin-top:2px}
   .goal-card .ring-svg{width:56px;height:56px}
 }
 
-/* Accounts snapshot (Dec 14, 2026) */
-.acct-card{padding:20px 22px 14px}
-.acct-summary{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;padding:4px 2px 16px;border-bottom:1.5px dashed var(--line)}
-.acct-summary span{display:block;font-size:12px;font-weight:750;letter-spacing:.04em;text-transform:uppercase;color:var(--text-3)}
-.acct-summary strong{font-family:var(--serif);font-size:27px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums;white-space:nowrap}
-.acct-summary .acct-net{background:var(--olive-soft);border-radius:var(--r-md);padding:8px 14px;margin:-8px -6px -8px 0}
-.acct-group{padding:14px 0 4px}
-.acct-group+.acct-group{border-top:1px solid var(--rowline)}
-.acct-group-head{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px}
-.acct-group-head span{font-size:12.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--text-2)}
-.acct-group-head i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:8px}
-.acct-group-head strong{font-family:var(--serif);font-size:17px;font-variant-numeric:tabular-nums}
-.acct-row{display:flex;align-items:center;gap:13px;padding:9px 0}
-.acct-avatar{width:42px;height:42px;font-family:var(--serif);font-size:18px;font-weight:700}
-.acct-main{flex:1;min-width:0}
-.acct-main>strong{display:block;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.acct-main>span{display:block;font-size:12.5px;font-weight:600;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.acct-bar{display:block;height:7px;background:var(--daybg);border-radius:999px;overflow:hidden;margin-top:6px}
-.acct-bar i{display:block;height:100%;border-radius:999px}
-.acct-amt{font-family:var(--serif);font-size:19px;font-weight:700;letter-spacing:-.01em;font-variant-numeric:tabular-nums;white-space:nowrap}
-@media(max-width:560px){
-  .acct-card{padding:16px 16px 10px}
-  .acct-summary{gap:8px}
-  .acct-summary strong{font-size:20px}
-  .acct-summary .acct-net{padding:6px 10px;margin:-6px -4px -6px 0}
-  .acct-amt{font-size:17px}
-  .acct-avatar{width:38px;height:38px}
+/* Accounts carousel — concept B (chosen Dec 14, 2026): swipeable
+   mini-cards, one per account, color-coded by type; net cash in header.
+   Replaces the full-height grouped snapshot. */
+.acct-head small b{font-family:var(--serif);font-size:16px;color:var(--text);font-variant-numeric:tabular-nums}
+.acct-sub{margin-bottom:10px}
+.acct-carousel{margin:0 -2px}
+.acct-track{display:flex;gap:10px;overflow-x:auto;padding:2px 2px 12px;
+  scroll-snap-type:x mandatory;scroll-padding-left:2px;
+  -webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;
+  scrollbar-width:none}
+.acct-track::-webkit-scrollbar{display:none}
+.acct-mini{flex:0 0 min(148px,44vw);min-width:0;overflow:hidden;scroll-snap-align:start;
+  display:flex;flex-direction:column;border:1.5px solid var(--border-strong);
+  border-radius:20px;padding:14px;box-shadow:var(--shadow-card);min-height:118px}
+.acct-mini-inst{display:flex;justify-content:space-between;gap:8px;font-size:11px;
+  font-weight:800;letter-spacing:.14em;text-transform:uppercase;opacity:.75}
+.acct-mini-inst span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.acct-mini-name{font-size:12.5px;font-weight:600;opacity:.92;margin:2px 0 12px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.acct-mini-amt{margin-top:auto;font-family:var(--serif);font-size:21px;font-weight:700;
+  letter-spacing:-.01em;font-variant-numeric:tabular-nums;white-space:nowrap}
+.acct-mini-meta{font-size:11px;font-weight:600;opacity:.82;margin-top:2px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tone-olive{background:#7d8560;color:#fdfaf2}
+.tone-sage{background:#a9b183;color:#3d2c22}
+.tone-ochre{background:#d9a441;color:#3d2c22}
+.tone-rose{background:#c98a7d;color:#fdfaf2}
+.tone-clay{background:#c4704f;color:#fdfaf2}
+.tone-claydeep{background:#a5573a;color:#fdfaf2}
+.tone-ink{background:#3d2c22;color:#fdfaf2}
+html[data-theme="dark"] .tone-olive{background:#6d7552}
+html[data-theme="dark"] .tone-sage{background:#98a173}
+html[data-theme="dark"] .tone-ochre{background:#c9973a}
+html[data-theme="dark"] .tone-rose{background:#b57a6c}
+html[data-theme="dark"] .tone-clay{background:#b3623f}
+html[data-theme="dark"] .tone-claydeep{background:#8f4a30}
+html[data-theme="dark"] .tone-ink{background:#17100c}
+.acct-dots{display:flex;justify-content:center;gap:2px;margin-top:-2px}
+.acct-dot{width:22px;height:22px;display:grid;place-items:center;border-radius:999px}
+.acct-dot::after{content:"";width:7px;height:7px;border-radius:999px;
+  background:var(--border-strong);opacity:.55;transition:opacity .18s var(--ease),transform .18s var(--ease)}
+.acct-dot.active::after{opacity:1;transform:scale(1.35);background:var(--clay)}
+@media(min-width:821px){
+  .acct-mini{flex-basis:168px;min-height:126px}
+  .acct-mini-amt{font-size:23px}
+}
+@media(prefers-reduced-motion:reduce){
+  .acct-track{scroll-snap-type:x proximity;scroll-behavior:auto}
+  .acct-dot::after{transition:none}
 }

@@ -537,38 +537,68 @@ function acctMeta(a){
   else if(a.available!=null&&Math.abs(a.available-a.balance)>0.005)bits.push(money(a.available)+" available");
   return bits.join(" · ");
 }
+/* Concept B (chosen Dec 14, 2026): swipe carousel of mini-cards,
+   one per account, color-coded by type. Net cash lives in the header. */
+const ACCT_TONES={savings:["olive","rose","sage"],checking:["ochre","sage"],
+  asset:["sage","olive"],credit:["clay","claydeep","rose"],loan:["ink"],debt:["ink"]};
+function acctCardMeta(a,t){
+  if(a.type==="credit"&&a.limit)return Math.round(a.balance/a.limit*100)+"% of $"+(a.limit>=1000?(a.limit/1000).toFixed(a.limit%1000?1:0)+"k":a.limit)+" limit";
+  if(a.type==="credit")return a.balance?"owed":"paid off";
+  if(a.type==="loan"||a.type==="debt")return "loan balance";
+  if(a.available!=null&&Math.abs(a.available-a.balance)>0.005)return money(a.available)+" available";
+  if(t.cash>0)return Math.round(a.balance/t.cash*100)+"% of cash";
+  return "";
+}
 function accountsHtml(){
   const accts=state.accounts||[];
   if(!accts.length)return "";
   const t=acctTotals();
   const updated=accts.map(a=>a.updatedAt).filter(Boolean).sort().pop();
-  const groupHtml=ACCT_GROUPS.map(([label,types,color])=>{
-    const rows=accts.filter(a=>types.includes(a.type)).sort((x,y)=>y.balance-x.balance);
-    if(!rows.length)return "";
-    const max=Math.max(...rows.map(a=>Math.abs(+a.balance||0)),1);
-    const total=rows.reduce((s,a)=>s+(+a.balance||0),0);
-    return `<div class="acct-group"><div class="acct-group-head"><span><i style="background:${color}"></i>${label}</span><strong>${acctIsDebt(rows[0])?"−":""}${money0(total)}</strong></div>
-      ${rows.map(a=>{
-        const pct=a.type==="credit"&&a.limit?Math.min(a.balance/a.limit*100,100):Math.abs(+a.balance||0)/max*100;
-        return `<div class="acct-row">
-          <span class="avatar acct-avatar" style="--c:${color}">${esc((a.institution||a.name||"?").trim()[0])}</span>
-          <span class="acct-main"><strong>${esc(a.name)}</strong><span>${esc(acctMeta(a))}</span>
-            <span class="acct-bar"><i style="width:${Math.max(pct,a.balance?2:0)}%;background:${color}"></i></span></span>
-          <span class="acct-amt">${acctIsDebt(a)&&a.balance?"−":""}${moneyHTML(Math.abs(+a.balance||0))}</span>
-        </div>`}).join("")}</div>`;
+  const rank=a=>acctIsDebt(a)?(a.type==="credit"?1:2):0;
+  const ordered=[...accts].sort((x,y)=>rank(x)-rank(y)||Math.abs(y.balance)-Math.abs(x.balance));
+  const seen={};
+  const cards=ordered.map(a=>{
+    const tones=ACCT_TONES[a.type]||["sage"];
+    const tone=tones[(seen[a.type]=(seen[a.type]||0)+1)-1]||tones[tones.length-1];
+    const inst=(a.institution||"").replace(" by Goldman Sachs","");
+    return `<article class="acct-mini tone-${tone}">
+      <span class="acct-mini-inst"><span>${esc(inst||a.name)}</span>${a.last4?`<span>··${esc(a.last4)}</span>`:""}</span>
+      <span class="acct-mini-name">${esc(a.name.replace(/^(Online|College) /,""))}</span>
+      <span class="acct-mini-amt">${acctIsDebt(a)&&a.balance?"−":""}${money(Math.abs(+a.balance||0))}</span>
+      <span class="acct-mini-meta">${esc(acctCardMeta(a,t))}</span>
+    </article>`;
   }).join("");
-  return `<h2 class="sec">Accounts <small>snapshot${updated?" · "+dfmt(updated):""}</small></h2>
-  <div class="sub2">Every balance in one place — refreshed each morning</div>
-  <div class="card acct-card">
-    <div class="acct-summary">
-      <div><span>Cash &amp; savings</span><strong>${money0(t.cash)}</strong></div>
-      <div><span>Card debt</span><strong class="neg">−${money0(t.cards)}</strong></div>
-      <div class="acct-net"><span>Net cash</span><strong>${t.netCash<0?"−":""}${money0(Math.abs(t.netCash))}</strong></div>
-    </div>
-    ${groupHtml}
-    <div class="chart-note">Net cash is cash &amp; savings minus cards. The auto loan sits below — it's already in your monthly bills.
-    <button class="see-all" onclick="go('insights')">Net worth ${icon("chevR")}</button></div>
+  const dots=ordered.map((a,i)=>`<button type="button" class="acct-dot${i===0?" active":""}" data-i="${i}" aria-label="Show ${esc(a.name)}${a.last4?" ending "+esc(a.last4):""}"${i===0?' aria-current="true"':""}></button>`).join("");
+  return `<h2 class="sec acct-head">Accounts <small>net cash <b>${t.netCash<0?"−":""}${money(Math.abs(t.netCash))}</b></small></h2>
+  <div class="sub2 acct-sub">Swipe through balances${updated?" · snapshot "+dfmt(updated):""} · refreshed each morning</div>
+  <div class="acct-carousel">
+    <div class="acct-track" role="region" aria-label="Account balances, swipe to scroll" tabindex="0">${cards}</div>
+    <div class="acct-dots">${dots}</div>
   </div>`;
+}
+/* Dot indicators follow the carousel; tapping a dot scrolls to its card. */
+function initAcctCarousel(){
+  const track=document.querySelector(".acct-track");
+  if(!track)return;
+  const dots=[...document.querySelectorAll(".acct-dot")];
+  const cards=[...track.children];
+  if(!cards.length)return;
+  const step=()=>cards[0].offsetWidth+10;
+  const setActive=i=>{
+    dots.forEach((d,j)=>{d.classList.toggle("active",j===i);
+      if(j===i)d.setAttribute("aria-current","true");else d.removeAttribute("aria-current")});
+  };
+  let ticking=false;
+  track.addEventListener("scroll",()=>{
+    if(ticking)return;ticking=true;
+    requestAnimationFrame(()=>{ticking=false;
+      const max=track.scrollWidth-track.clientWidth;
+      setActive(track.scrollLeft>=max-2?cards.length-1
+        :Math.max(0,Math.min(cards.length-1,Math.round(track.scrollLeft/step()))))});
+  },{passive:true});
+  dots.forEach(d=>d.addEventListener("click",()=>{
+    track.scrollTo({left:+d.dataset.i*step(),behavior:reducedMotion?"auto":"smooth"});
+  }));
 }
 
 function renderDashboard(){
@@ -673,6 +703,7 @@ function renderDashboard(){
   ${al.length?`<div class="card mt"><div class="card-head"><div class="flex"><h2>Needs a look</h2><span class="pill amber">${al.length}</span></div>
     <button class="btn small right" onclick="go('insights')">All insights</button></div>
     ${alertHtml(al[0])}</div>`:""}`;
+  initAcctCarousel();
 }
 
 /* ---------- Subscriptions ---------- */

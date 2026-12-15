@@ -1,5 +1,5 @@
 /* Booper Money service worker — offline app shell cache. */
-const CACHE = "booper-money-v11";
+const CACHE = "booper-money-v12";
 const SHELL = ["./", "index.html", "styles.css", "app.js", "sync.js", "manifest.webmanifest", "icon-192.png", "icon-512.png"];
 
 self.addEventListener("install", (e) => {
