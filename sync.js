@@ -17,7 +17,7 @@
  * local state is kept in localStorage "booperMoneyBackup" before adopting.
  */
 const SUPABASE_URL = "https://vfdatcuzqijyxuzfnwou.supabase.co"; // <-- paste project URL
-const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZmZGF0Y3V6cWlqeXh1emZud291Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODY2NzU4MDcsImV4cCI6MjA5MjI1MTgwN30.qQlFZkR9x5v9sZy6PzPpQ7yQhF9Nw2Z0pBvRjDk2u5A";            // <-- paste anon public key
+const SUPABASE_ANON_KEY = "sb_publishable_e3i8rcwBFE2Nwrx7FGAfOw_5Uy9-Zgq";            // <-- paste anon public key
 
 window.BooperSync = (() => {
   /* Config override (localStorage "booperSyncConfig" {url, anon}) exists so
@@ -74,7 +74,7 @@ window.BooperSync = (() => {
   async function api(path, opts = {}, retry = true) {
     const headers = {
       apikey: cfg.anon,
-      Authorization: "Bearer " + (session?.access_token || cfg.anon),
+      ...(session?.access_token ? { Authorization: "Bearer " + session.access_token } : {}),
       "Content-Type": "application/json",
       ...(opts.headers || {}),
     };
