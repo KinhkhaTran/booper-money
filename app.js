@@ -120,7 +120,17 @@ function seed(){return{
   budget:{investing:25,emergency:15,essentials:50,fun:10},
   income:{amount:3193.14,frequency:"biweekly",next:"2026-12-25",label:"Capital One payroll"},
   meta:{lastBackupAt:null,lastEditAt:null,icsGeneratedAt:null,icsStale:false,f2Theme:true},
-  categories:defaultCategories(),rules:[],goals:[],accounts:[],snapshots:[],dismissed:[],
+  categories:defaultCategories(),rules:[],goals:[],snapshots:[],dismissed:[],
+  accounts:[
+    {"institution": "Chase", "name": "College Checking", "type": "checking", "last4": "2387", "balance": 307.2, "available": 289.14, "limit": null, "updatedAt": "2026-12-14"},
+    {"institution": "Chase", "name": "Savings", "type": "savings", "last4": "9847", "balance": 195.02, "available": 0.02, "limit": null, "updatedAt": "2026-12-14"},
+    {"institution": "Marcus by Goldman Sachs", "name": "Online Savings", "type": "savings", "last4": "3368", "balance": 10677.75, "available": 10677.75, "limit": null, "updatedAt": "2026-12-14"},
+    {"institution": "Chase", "name": "Ultimate Rewards", "type": "credit", "last4": "4957", "balance": 308.42, "available": 13361.91, "limit": 13800, "updatedAt": "2026-12-14"},
+    {"institution": "Chase", "name": "Ultimate Rewards", "type": "credit", "last4": "7179", "balance": 30.23, "available": 3369.77, "limit": 3400, "updatedAt": "2026-12-14"},
+    {"institution": "Capital One", "name": "Venture X", "type": "credit", "last4": "2705", "balance": 123.35, "available": null, "limit": null, "updatedAt": "2026-12-14"},
+    {"institution": "Capital One", "name": "Quicksilver", "type": "credit", "last4": "3054", "balance": 0, "available": null, "limit": null, "updatedAt": "2026-12-14"},
+    {"institution": "Capital One", "name": "Auto Loan", "type": "loan", "last4": "0115", "balance": 42747.1, "available": null, "limit": null, "updatedAt": "2026-12-14"}
+  ],
   subs:[
     {id:uid(),name:"Claude (Anthropic)",amount:100,cycle:"monthly",next:"2026-12-16",category:"AI tools",status:"active",note:"Max plan",lastCharged:"2026-11-16"},
     {id:uid(),name:"EXOS Capital One Fitness",amount:25,cycle:"monthly",next:"2027-01-03",category:"Health",status:"active",note:"",lastCharged:"2026-12-03"},
@@ -182,7 +192,7 @@ function migrate(s){
   out.categories=Array.isArray(s.categories)&&s.categories.length?s.categories:defaultCategories();
   out.rules=Array.isArray(s.rules)?s.rules:[];
   out.goals=Array.isArray(s.goals)?s.goals:[];
-  out.accounts=Array.isArray(s.accounts)?s.accounts:[];
+  out.accounts=Array.isArray(s.accounts)&&s.accounts.length?s.accounts:seed().accounts;
   out.snapshots=Array.isArray(s.snapshots)?s.snapshots:[];
   out.dismissed=Array.isArray(s.dismissed)?s.dismissed:[];
   out.schemaVersion=SCHEMA_VERSION;
@@ -506,6 +516,61 @@ function monthCalendarHtml(food){
       :`<span>spending shades in as daily transactions are added</span>`}</div>
   </div>`;
 }
+
+/* ---------- Accounts snapshot (synced balances) ---------- */
+const ACCT_GROUPS=[
+  ["Cash",["checking","asset"],"#7d8560"],
+  ["Savings",["savings"],"#a9b183"],
+  ["Cards",["credit"],"#c4704f"],
+  ["Loans",["loan","debt"],"#d9a441"]];
+const acctIsDebt=a=>["credit","loan","debt"].includes(a.type);
+function acctTotals(){
+  const accts=state.accounts||[];
+  const cash=accts.filter(a=>["checking","savings","asset"].includes(a.type)).reduce((s,a)=>s+(+a.balance||0),0);
+  const cards=accts.filter(a=>a.type==="credit").reduce((s,a)=>s+(+a.balance||0),0);
+  const loans=accts.filter(a=>["loan","debt"].includes(a.type)).reduce((s,a)=>s+(+a.balance||0),0);
+  return{cash,cards,loans,netCash:cash-cards,net:cash-cards-loans};
+}
+function acctMeta(a){
+  const bits=[(a.institution||"").replace(" by Goldman Sachs",""),a.last4?"••"+a.last4:null].filter(Boolean);
+  if(a.type==="credit"&&a.limit)bits.push(Math.round(a.balance/a.limit*100)+"% of $"+(a.limit>=1000?(a.limit/1000).toFixed(a.limit%1000?1:0)+"k":a.limit)+" limit");
+  else if(a.available!=null&&Math.abs(a.available-a.balance)>0.005)bits.push(money(a.available)+" available");
+  return bits.join(" · ");
+}
+function accountsHtml(){
+  const accts=state.accounts||[];
+  if(!accts.length)return "";
+  const t=acctTotals();
+  const updated=accts.map(a=>a.updatedAt).filter(Boolean).sort().pop();
+  const groupHtml=ACCT_GROUPS.map(([label,types,color])=>{
+    const rows=accts.filter(a=>types.includes(a.type)).sort((x,y)=>y.balance-x.balance);
+    if(!rows.length)return "";
+    const max=Math.max(...rows.map(a=>Math.abs(+a.balance||0)),1);
+    const total=rows.reduce((s,a)=>s+(+a.balance||0),0);
+    return `<div class="acct-group"><div class="acct-group-head"><span><i style="background:${color}"></i>${label}</span><strong>${acctIsDebt(rows[0])?"−":""}${money0(total)}</strong></div>
+      ${rows.map(a=>{
+        const pct=a.type==="credit"&&a.limit?Math.min(a.balance/a.limit*100,100):Math.abs(+a.balance||0)/max*100;
+        return `<div class="acct-row">
+          <span class="avatar acct-avatar" style="--c:${color}">${esc((a.institution||a.name||"?").trim()[0])}</span>
+          <span class="acct-main"><strong>${esc(a.name)}</strong><span>${esc(acctMeta(a))}</span>
+            <span class="acct-bar"><i style="width:${Math.max(pct,a.balance?2:0)}%;background:${color}"></i></span></span>
+          <span class="acct-amt">${acctIsDebt(a)&&a.balance?"−":""}${moneyHTML(Math.abs(+a.balance||0))}</span>
+        </div>`}).join("")}</div>`;
+  }).join("");
+  return `<h2 class="sec">Accounts <small>snapshot${updated?" · "+dfmt(updated):""}</small></h2>
+  <div class="sub2">Every balance in one place — refreshed each morning</div>
+  <div class="card acct-card">
+    <div class="acct-summary">
+      <div><span>Cash &amp; savings</span><strong>${money0(t.cash)}</strong></div>
+      <div><span>Card debt</span><strong class="neg">−${money0(t.cards)}</strong></div>
+      <div class="acct-net"><span>Net cash</span><strong>${t.netCash<0?"−":""}${money0(Math.abs(t.netCash))}</strong></div>
+    </div>
+    ${groupHtml}
+    <div class="chart-note">Net cash is cash &amp; savings minus cards. The auto loan sits below — it's already in your monthly bills.
+    <button class="see-all" onclick="go('insights')">Net worth ${icon("chevR")}</button></div>
+  </div>`;
+}
+
 function renderDashboard(){
   const s=safeToSpend();
   const subs=subsMonthly(),bills=billsMonthly();
@@ -563,6 +628,7 @@ function renderDashboard(){
     <span class="paynote">From your ${money(s.paycheck)} paycheck · ${money0(s.variable)} spent since ${dfmt(s.lastPayday)} · ${money0(s.fixed)} fixed still due</span>
   </button>
   <div class="ticker"><div class="ticker-track">${tickGroup(false)}${tickGroup(true)}</div></div>
+  ${accountsHtml()}
   ${action?`<h2 class="sec">One thing to do</h2>
   <div class="sub2">${action.missed?"Deadline missed —":"Before"} ${dparse(action.deadline).toLocaleDateString("en-US",{weekday:"long",month:"short",day:"numeric"})}</div>
   <div class="action-card"><span class="tag">Saves ${money0(yearlyOf(action.sub))} a year</span>
@@ -1688,8 +1754,8 @@ function deleteGoal(id){
 
 /* ===== Net worth (manual accounts + snapshots) ===== */
 function nwTotals(){
-  const assets=(state.accounts||[]).filter(a=>a.type==="asset").reduce((s,a)=>s+a.balance,0);
-  const debts=(state.accounts||[]).filter(a=>a.type==="debt").reduce((s,a)=>s+a.balance,0);
+  const assets=(state.accounts||[]).filter(a=>["asset","checking","savings"].includes(a.type)).reduce((s,a)=>s+(+a.balance||0),0);
+  const debts=(state.accounts||[]).filter(a=>["debt","credit","loan"].includes(a.type)).reduce((s,a)=>s+(+a.balance||0),0);
   return{assets,debts,net:assets-debts};
 }
 function netWorthHtml(){
@@ -1697,7 +1763,7 @@ function netWorthHtml(){
   const snaps=[...(state.snapshots||[])].sort((a,b)=>a.date.localeCompare(b.date));
   const max=Math.max(assets,debts,1);
   return `<div class="card mt"><div class="card-head"><div><h2>Net worth</h2>
-    <p class="sub">Manual balances — update monthly, save a snapshot, watch the line.</p></div>
+    <p class="sub">Synced balances, refreshed each morning — save a snapshot monthly and watch the line.</p></div>
     <span class="flex right"><button class="btn small" onclick="snapshotNW()">Save snapshot</button>
     <button class="btn small primary" onclick="editAccount()">${icon("plus")}Account</button></span></div>
     ${(state.accounts||[]).length?`
@@ -1711,9 +1777,9 @@ function netWorthHtml(){
     ${lineChart(snaps.map(s=>({label:dfmt(s.date),value:s.net})))}
     <div class="list">${(state.accounts||[]).map(a=>`
       <button type="button" class="row row-btn" onclick="editAccount('${a.id}')" aria-label="Edit ${esc(a.name)}">
-        <span class="avatar" style="--c:${a.type==="asset"?"#7d8560":"#c4704f"}">${initials(a.name)}</span>
-        <span class="row-main"><strong>${esc(a.name)}</strong><span>${a.type==="asset"?"Asset":"Debt"}${a.asOf?` · as of ${dfmt(a.asOf)}`:""}</span></span>
-        <span class="row-amt"><strong class="${a.type==="debt"?"neg":""}">${a.type==="debt"?"−":""}${moneyHTML(a.balance)}</strong></span>
+        <span class="avatar" style="--c:${acctIsDebt(a)?"#c4704f":"#7d8560"}">${esc((a.institution||a.name||"?").trim()[0])}</span>
+        <span class="row-main"><strong>${esc(a.name)}</strong><span>${esc(acctMeta(a)||(acctIsDebt(a)?"Debt":"Asset"))}${(a.updatedAt||a.asOf)?` · as of ${dfmt(a.updatedAt||a.asOf)}`:""}</span></span>
+        <span class="row-amt"><strong class="${acctIsDebt(a)?"neg":""}">${acctIsDebt(a)&&a.balance?"−":""}${moneyHTML(Math.abs(+a.balance||0))}</strong></span>
         <span class="row-chev">${icon("chevR")}</span></button>`).join("")}</div>`
     :emptyState("wallet","No accounts yet","Add checking, savings, investments and debts — balances only, no account numbers, no bank login.")}
   </div>`;
@@ -1723,8 +1789,7 @@ function editAccount(id){
   openModal(id?"Edit account":"Add account",`<form class="form" id="acctForm">
     <div class="field full"><label for="aName">Name</label><input class="input" id="aName" required value="${esc(a.name)}" placeholder="e.g. Marcus savings"></div>
     <div class="field"><label for="aType">Type</label><select class="input" id="aType">
-      <option value="asset" ${a.type==="asset"?"selected":""}>Asset (you own)</option>
-      <option value="debt" ${a.type==="debt"?"selected":""}>Debt (you owe)</option></select></div>
+      ${[["checking","Checking"],["savings","Savings"],["credit","Credit card"],["loan","Loan"],["asset","Other asset"],["debt","Other debt"]].map(([v,l])=>`<option value="${v}" ${a.type===v?"selected":""}>${l}</option>`).join("")}</select></div>
     <div class="field"><label for="aBal">Balance ($)</label><input class="input" id="aBal" type="number" min="0" step="0.01" inputmode="decimal" required value="${a.balance}"></div>
     <div class="field full flex"><button class="btn primary" type="submit">${id?"Save":"Add account"}</button>
     ${id?`<button class="btn danger" type="button" onclick="deleteAccount('${id}')">${icon("trash")}Delete</button>`:""}</div></form>`);

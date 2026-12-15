@@ -69,3 +69,18 @@ updates itself — no CSV tap:
 
 Until the job is rewired, the CSV flow keeps working unchanged — importing a
 CSV on the phone just becomes a normal edit that syncs up.
+
+## Account balances snapshot (Dec 14, 2026)
+
+`state.accounts` holds synced balances:
+`{institution, name, type (checking|savings|credit|loan), last4, balance,
+available, limit, updatedAt}` — last4 only, never full account numbers.
+The dashboard "Accounts" card groups them Cash / Savings / Cards / Loans with
+proportional bars (cards with a limit show utilization), plus cash & savings,
+card debt, and net cash totals; the same accounts feed Net worth in Insights.
+
+The morning refresh job should also refresh balances: pull Plaid `accounts`
+for Chase / Capital One / Marcus, rebuild the list in the shape above, then
+`python3 ~/workspace/custom-connectors/custom.supabase-booper-money/bin/booper_state.py set-accounts <accounts.json>`
+(GET-merge-upsert, bumps `meta.lastEditAt`, verifies by re-GET). Run it in the
+same job as the transaction merge so devices adopt both at once.
