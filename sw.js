@@ -1,5 +1,5 @@
 /* Booper Money service worker — offline app shell cache. */
-const CACHE = "booper-money-v9";
+const CACHE = "booper-money-v10";
 const SHELL = ["./", "index.html", "styles.css", "app.js", "sync.js", "manifest.webmanifest", "icon-192.png", "icon-512.png"];
 
 self.addEventListener("install", (e) => {
@@ -27,8 +27,9 @@ self.addEventListener("fetch", (e) => {
           return res;
         })
         .catch(() => hit);
-      /* Stale-while-revalidate: instant shell, fresh copy next load. */
-      return hit || network;
+      /* Network-first for code/markup so fixes land immediately; cache is offline fallback. */
+      const code = /\.(?:html|js|css)(?:\?|$)/.test(e.request.url) || e.request.mode === "navigate";
+      return code ? network.catch(() => hit) : (hit || network);
     })
   );
 });
