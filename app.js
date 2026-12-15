@@ -1910,23 +1910,24 @@ $("#sidePaydaySub").innerHTML=`${esc(state.income.label)}<br>${money(state.incom
 (function initPullToRefresh(){
   const ptr=$("#ptr"),label=$("#ptrLabel"),arc=$("#ptrArc"),wrap=$(".main-wrap");
   if(!ptr||!wrap||!("ontouchstart" in window))return;
-  const THRESHOLD=68;                 /* damped px needed to trigger (~76px raw) */
+  const THRESHOLD=112;                /* damped px needed to trigger (~148px raw — deliberately long pull) */
   const HOLD=58;                      /* indicator rest offset while refreshing */
   let startX=0,startY=0,tracking=false,pulling=false,refreshing=false,wasReady=false,pull=0;
   const vibrate=ms=>{try{navigator.vibrate&&navigator.vibrate(ms)}catch(e){}};
   function paint(){
     const y=pull-58;
     ptr.style.transform=`translate(-50%,${y}px)`;
-    ptr.style.opacity=Math.min(1,pull/34);
+    ptr.style.opacity=Math.min(1,pull/48);
     if(!reducedMotion)wrap.style.transform=pull?`translateY(${pull*.55}px)`:"";
+    let p=0;
     if(!refreshing){
-      const p=Math.min(1,pull/THRESHOLD);
+      p=Math.min(1,pull/THRESHOLD);
       arc.style.strokeDashoffset=88*(1-p);
-      ptr.querySelector("svg").style.transform=`rotate(${-90+pull*2.4}deg)`;
+      ptr.querySelector("svg").style.transform=`rotate(${-90+pull*2}deg)`;
     }
     const ready=pull>=THRESHOLD;
     ptr.classList.toggle("is-ready",ready&&!refreshing);
-    if(!refreshing)label.textContent=ready?"Release to refresh":"Pull to refresh";
+    if(!refreshing)label.textContent=ready?"Release to refresh":(p>.45?"Keep pulling…":"Pull to refresh");
     if(ready&&!wasReady)vibrate(10);
     wasReady=ready;
   }
@@ -1982,14 +1983,14 @@ $("#sidePaydaySub").innerHTML=`${esc(state.income.label)}<br>${money(state.incom
     if(!tracking||refreshing)return;
     const dx=e.touches[0].clientX-startX,dy=e.touches[0].clientY-startY;
     if(!pulling){
-      if(dy<8)return;                       /* not a downward pull yet */
+      if(dy<12)return;                      /* not a downward pull yet */
       if(Math.abs(dx)>dy||window.scrollY>0){tracking=false;return}
       pulling=true;
       $(".topbar")?.classList.remove("topbar-hidden");
     }
     if(dy<=0){pull=0;paint();return}
     e.preventDefault();                     /* own the gesture: no native PTR/rubber-band */
-    pull=120*(1-Math.exp(-dy/90));          /* resistance curve, caps ~120px */
+    pull=145*(1-Math.exp(-dy/100));         /* stronger resistance, caps ~145px; 80px raw ≈80 damped (cancels), ~148px raw arms */
     paint();
   },{passive:false});
   const end=()=>{
