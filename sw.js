@@ -1,6 +1,6 @@
 /* Booper Money service worker — offline app shell cache. */
-const CACHE = "booper-money-v7";
-const SHELL = ["./", "index.html", "styles.css", "app.js", "manifest.webmanifest", "icon-192.png", "icon-512.png"];
+const CACHE = "booper-money-v8";
+const SHELL = ["./", "index.html", "styles.css", "app.js", "sync.js", "manifest.webmanifest", "icon-192.png", "icon-512.png"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

@@ -206,6 +206,7 @@ function save(isEdit=true){
     persistRequested=true;
     if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
   }
+  if(window.BooperSync)BooperSync.onSave(isEdit);
   return true;
 }
 function backupStale(){
@@ -1003,7 +1004,7 @@ function renderSettings(){
           .map(([k,l])=>`<div class="field"><label for="bg-${k}">${l}</label><div class="pct-wrap"><input class="input" id="bg-${k}" name="${k}" type="number" min="0" max="100" inputmode="numeric" value="${b[k]}"></div></div>`).join("")}
         <div class="field full"><button class="btn primary" type="submit">Save budget rule</button></div>
       </form></div>
-    <div class="card"><h2>Appearance &amp; data</h2><p class="sub" style="margin-bottom:16px">Everything is stored only in this browser (localStorage), schema v${state.schemaVersion}.
+    <div class="card"><h2>Appearance &amp; data</h2><p class="sub" style="margin-bottom:16px">Everything is stored in this browser (localStorage), schema v${state.schemaVersion} — and in your Supabase copy when Sync below is signed in.
       ${meta.lastBackupAt?`Last backup ${dfmtY(meta.lastBackupAt.slice(0,10))}.`:"No backup exported yet."}</p>
       <div class="flex">
         <button class="btn" onclick="toggleTheme()">${icon(state.theme==="dark"?"sun":"moon")}${state.theme==="dark"?"Light theme":"Dark theme"}</button>
@@ -1013,7 +1014,7 @@ function renderSettings(){
         <button class="btn danger" onclick="resetData()">${icon("rotate")}Reset data</button>
       </div>
       <div class="alert"><div class="alert-icon green">${icon("lock")}</div><div class="alert-body"><strong>Private by design</strong>
-      <p>No bank credentials, no account numbers, no analytics. Host it on GitHub Pages and your edits still never leave your device.</p></div></div>
+      <p>No bank credentials, no account numbers, no analytics. Sync is opt-in and goes only to your own Supabase project.</p></div></div>
     </div>
   </div>
   <div class="card mt"><h2>Calendar reminders</h2>
@@ -1023,6 +1024,7 @@ function renderSettings(){
       <button class="btn ${meta.icsStale?"primary":""}" onclick="downloadICS()">${icon("calendar")}Add reminders to Calendar${meta.icsStale?" (stale)":""}</button>
     </div>
   </div>
+  ${window.BooperSync?BooperSync.cardHTML():""}
   <div class="card mt"><h2>Bank data</h2>
     <p class="sub">No bank login, by design. Export a CSV from Capital One or Chase and import it — parsing, dedupe and categorization happen on this device, and recurring charges get detected automatically. Automatic bank sync (Plaid) would need a server to hold secrets, so it's a deliberate later step, not a missing button.</p>
     <div class="flex" style="margin-top:14px">
@@ -1037,6 +1039,7 @@ function renderSettings(){
     if(sum!==100){toast(`Budget must total 100% — yours is ${sum}%. Nothing saved.`);return}
     Object.assign(state.budget,vals);
     save();renderSettings();toast("Budget rule saved")};
+  if(window.BooperSync)BooperSync.bindCard();
 }
 function exportData(){
   const blob=new Blob([JSON.stringify(state,null,2)],{type:"application/json"});

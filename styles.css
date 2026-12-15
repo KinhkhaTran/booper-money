@@ -117,6 +117,18 @@ html[data-theme="dark"] .nav button.active{background:var(--ochre-soft);color:va
 .logo i{color:var(--clay);font-style:normal}
 .top-date{font-size:13px;font-weight:650;color:var(--text-3);margin-top:2px}
 .top-actions{display:flex;gap:9px;align-items:center;flex:none}
+/* Sync status dot (header) + settings sync form */
+.sync-dot{width:11px;height:11px;flex:none;border-radius:50%;padding:0;cursor:pointer;
+  background:var(--text-3);border:2px solid var(--paper);box-shadow:0 0 0 1.5px var(--line)}
+.sync-dot[hidden]{display:none}
+.sync-dot.is-synced{background:var(--olive)}
+.sync-dot.is-syncing{background:var(--ochre);animation:syncPulse 1s ease-in-out infinite}
+.sync-dot.is-offline{background:var(--text-3)}
+.sync-dot.is-error{background:var(--neg)}
+@keyframes syncPulse{50%{opacity:.35}}
+@media (prefers-reduced-motion:reduce){.sync-dot.is-syncing{animation:none}}
+.sync-form{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+.sync-form .input{flex:1;min-width:200px;border-radius:99px}
 .main{padding:6px clamp(20px,3.5vw,40px) 56px;min-width:0;width:100%;max-width:1080px}
 .view{display:none}
 #view-dashboard{max-width:780px;margin:0 auto}

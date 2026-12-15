@@ -1,0 +1,71 @@
+# Booper Money — Supabase sync
+
+Status: **built, config-ready, not yet switched on.** The app runs exactly as
+before until the two constants at the top of `sync.js` are filled in.
+
+## Architecture
+
+- **Offline-first.** localStorage (`booperMoneyV1`) stays the on-device source
+  of truth. Supabase holds one rendezvous copy per user:
+  `booper_state(user_id, state jsonb, updated_at)` (`supabase/schema.sql`).
+- **Auth:** email magic link via GoTrue REST (`POST /auth/v1/otp`), session
+  returned in the URL hash, stored under `booperSyncSession`, refreshed with
+  the refresh token when near expiry. No SDK/CDN — plain `fetch`.
+- **Sync:** on load (when signed in) the app pulls the row and compares
+  `state.meta.lastEditAt` both sides. Remote newer → adopt it (previous local
+  state kept in `booperMoneyBackup`, toast shown). Local newer or no row →
+  push. After every `save()`, a push is debounced 2s. Last-write-wins; the
+  header dot shows synced / syncing / offline / error.
+- **Security:** the anon key shipped in `sync.js` is public by design.
+  Row Level Security policies (`auth.uid() = user_id` for select/insert/update,
+  no delete policy) are the actual lock. The `service_role` key bypasses RLS
+  and must **never** appear in the app, the repo, or GitHub Pages — server-side
+  only (morning job environment).
+
+## Switch-on checklist (once the project exists)
+
+1. Supabase dashboard → SQL Editor → run `supabase/schema.sql`.
+2. Authentication → URL Configuration:
+   - Site URL: `https://kinhkhatran.github.io/booper-money/`
+   - Redirect URLs: add the same URL (plus `http://localhost:*` if testing locally).
+3. Project Settings → API: copy **Project URL** and **anon public** key into
+   the two constants at the top of `sync.js` (replace the `YOUR-…` placeholders).
+4. Commit + push (GitHub Pages redeploys; service worker cache is already bumped).
+5. On the phone: hard-refresh, Settings → Sync → email → tap the magic link
+   **on the same device/browser** (the session lands in that browser's storage;
+   for the installed PWA, open the link so it opens the PWA, or sign in again
+   inside the PWA). First sync pushes the phone's current state up.
+6. Sign in on a second device — it pulls the cloud copy down.
+
+Free-tier note: projects pause after ~1 week of inactivity. The daily morning
+job touching the database (below) keeps it awake; normal app use does too.
+
+## Morning-refresh job (server-side writer)
+
+The daily job currently produces an import CSV. Once sync is on, it should
+instead merge new transactions directly into the cloud state so the app
+updates itself — no CSV tap:
+
+1. Keep the **service_role key** in the job's environment only (never in the
+   repo or app). It bypasses RLS, so treat it like a bank password.
+2. `GET {SUPABASE_URL}/rest/v1/booper_state?user_id=eq.{USER_ID}&select=state`
+   with headers `apikey: {service_role}` and `Authorization: Bearer {service_role}`.
+   (Find USER_ID in Authentication → Users after first sign-in.)
+3. Merge: append new transactions to `state.txns`, deduping the same way the
+   CSV importer does (date + amount + normalized name), respecting the
+   existing exclusions (rent, loan/card payments, transfers, income).
+   **Bump `state.meta.lastEditAt` to now** — that timestamp is what makes
+   devices adopt the merged state on next load (last-write-wins).
+4. Upsert back:
+   `POST {SUPABASE_URL}/rest/v1/booper_state?on_conflict=user_id` with
+   `Prefer: resolution=merge-duplicates,return=minimal` and body
+   `{ "user_id": USER_ID, "state": { …merged state… } }`.
+   The `updated_at` trigger stamps the row automatically.
+5. Edge case: if Kinhkha edited on-device after the job's GET but before its
+   POST, his edit could be overwritten (and his device would then adopt the
+   job's version, keeping his in `booperMoneyBackup`). The window is seconds
+   at ~8:30am; to be extra safe, re-GET right before POST and re-merge if
+   `meta.lastEditAt` changed.
+
+Until the job is rewired, the CSV flow keeps working unchanged — importing a
+CSV on the phone just becomes a normal edit that syncs up.
