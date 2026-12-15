@@ -11,11 +11,20 @@ before until the two constants at the top of `sync.js` are filled in.
 - **Auth:** email magic link via GoTrue REST (`POST /auth/v1/otp`), session
   returned in the URL hash, stored under `booperSyncSession`, refreshed with
   the refresh token when near expiry. No SDK/CDN — plain `fetch`.
-- **Sync:** on load (when signed in) the app pulls the row and compares
-  `state.meta.lastEditAt` both sides. Remote newer → adopt it (previous local
-  state kept in `booperMoneyBackup`, toast shown). Local newer or no row →
-  push. After every `save()`, a push is debounced 2s. Last-write-wins; the
-  header dot shows synced / syncing / offline / error.
+- **Sync (union merge, since Dec 15 2026):** on load and after every
+  `save()` (debounced 2s) the app pulls the row and **merges**, never
+  blind-overwrites: txns union (multiset by date+name+amount, id-aware,
+  `meta.deletedTxns` tombstones stick), accounts union by
+  institution+last4+type with newer `updatedAt` winning, user-owned
+  fields (subs/bills/goals/rules/budget) from the side with newer
+  `meta.lastEditAt`, dismissed/snapshots union. Merged state is adopted
+  locally and/or pushed back only where it differs; pre-merge local is
+  kept in `booperMoneyBackup`. Header dot shows sync status.
+  `meta.lastEditAt` is **user edits only** (ISO string, set by `save()`);
+  the morning job stamps `meta.serverDataAt` and must never write
+  `lastEditAt` — writing it as epoch-ms int caused the Dec 15 clobber
+  (`Date.parse(int)` is NaN, phone thought local was newer and pushed
+  its stale state over the morning merge).
 - **Security:** the anon key shipped in `sync.js` is public by design.
   Row Level Security policies (`auth.uid() = user_id` for select/insert/update,
   no delete policy) are the actual lock. The `service_role` key bypasses RLS
@@ -54,18 +63,17 @@ updates itself — no CSV tap:
 3. Merge: append new transactions to `state.txns`, deduping the same way the
    CSV importer does (date + amount + normalized name), respecting the
    existing exclusions (rent, loan/card payments, transfers, income).
-   **Bump `state.meta.lastEditAt` to now** — that timestamp is what makes
-   devices adopt the merged state on next load (last-write-wins).
+   **Stamp `state.meta.serverDataAt` (ISO) — never `lastEditAt`** (user
+   edits only; see Sync above). Devices union-merge on next load, so the
+   new txns/accounts land without clobbering phone edits.
 4. Upsert back:
    `POST {SUPABASE_URL}/rest/v1/booper_state?on_conflict=user_id` with
    `Prefer: resolution=merge-duplicates,return=minimal` and body
    `{ "user_id": USER_ID, "state": { …merged state… } }`.
    The `updated_at` trigger stamps the row automatically.
-5. Edge case: if Kinhkha edited on-device after the job's GET but before its
-   POST, his edit could be overwritten (and his device would then adopt the
-   job's version, keeping his in `booperMoneyBackup`). The window is seconds
-   at ~8:30am; to be extra safe, re-GET right before POST and re-merge if
-   `meta.lastEditAt` changed.
+5. Race safety: the helper verifies by re-GET and re-merges once if a
+   device push landed between its GET and POST; the app likewise
+   pull-merges before every push. Union merge makes both directions safe.
 
 Until the job is rewired, the CSV flow keeps working unchanged — importing a
 CSV on the phone just becomes a normal edit that syncs up.
@@ -82,7 +90,7 @@ card debt, and net cash totals; the same accounts feed Net worth in Insights.
 The morning refresh job should also refresh balances: pull Plaid `accounts`
 for Chase / Capital One / Marcus, rebuild the list in the shape above, then
 `python3 ~/workspace/custom-connectors/custom.supabase-booper-money/bin/booper_state.py set-accounts <accounts.json>`
-(GET-merge-upsert, bumps `meta.lastEditAt`, verifies by re-GET). Run it in the
+(GET-merge-upsert, stamps `meta.serverDataAt`, verifies by re-GET). Run it in the
 same job as the transaction merge so devices adopt both at once.
 
 ## Auth upgrade: password + Face ID (Dec 14, 2026)

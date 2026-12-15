@@ -12,7 +12,7 @@ const amtText=x=>(x.approx?"~":"")+money(x.amount);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const uid=()=>Math.random().toString(36).slice(2,9);
 const TODAY=new Date(); TODAY.setHours(0,0,0,0);
-const dparse=s=>{const[y,m,d]=String(s).split("-").map(Number);return new Date(y,m-1,d)};
+const dparse=s=>{const[y,m,d]=String(s).slice(0,10).split("-").map(Number);return new Date(y,m-1,d)}; /* slice: accept full ISO timestamps (accounts.updatedAt) */
 const diso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
 const dfmt=s=>dparse(s).toLocaleDateString("en-US",{month:"short",day:"numeric"});
 const dfmtY=s=>dparse(s).toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"});
@@ -1067,8 +1067,12 @@ function txnListHtml(){
 function refreshTxnList(){const el=$("#txnList");if(el)el.innerHTML=txnListHtml()}
 function delTxn(id){
   const i=state.txns.findIndex(t=>t.id===id),[gone]=state.txns.splice(i,1);
+  /* Tombstone so union-merge sync doesn't resurrect it from the cloud. */
+  state.meta.deletedTxns=[...(state.meta.deletedTxns||[]),{id:gone.id,at:new Date().toISOString()}];
   save();renderSpending();
-  toast("Transaction removed",()=>{state.txns.splice(i,0,gone);save();renderSpending()});
+  toast("Transaction removed",()=>{
+    state.meta.deletedTxns=(state.meta.deletedTxns||[]).filter(d=>d.id!==gone.id);
+    state.txns.splice(i,0,gone);save();renderSpending()});
 }
 function editTxn(id,presetDate){
   const t=id?state.txns.find(x=>x.id===id):null;

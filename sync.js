@@ -16,8 +16,10 @@
  * passkeys when the project has them enabled (Authentication -> Passkeys,
  * beta), a local Face ID/WebAuthn unlock gate for the installed PWA, and the
  * email magic link kept as fallback.
- * Conflict rule: last-write-wins by state.meta.lastEditAt; the overwritten
- * local state is kept in localStorage "booperMoneyBackup" before adopting.
+ * Conflict rule: union merge (txns/accounts merged by identity, user
+ * fields by meta.lastEditAt = user edits only; the morning job stamps
+ * meta.serverDataAt). See "Sync core" below. Pre-merge local state is
+ * kept in localStorage "booperMoneyBackup".
  */
 const SUPABASE_URL = "https://vfdatcuzqijyxuzfnwou.supabase.co"; // <-- paste project URL
 const SUPABASE_ANON_KEY = "sb_publishable_e3i8rcwBFE2Nwrx7FGAfOw_5Uy9-Zgq";            // <-- paste anon public key
@@ -508,12 +510,121 @@ window.BooperSync = (() => {
     else if (hiddenAt && Date.now() - hiddenAt > 5 * 60e3) showLock(); // re-lock after 5 min away
   });
 
-  /* ---------- Sync core ---------- */
-  /* Pure decision, unit-testable: which side wins? */
+  /* ---------- Sync core ----------
+     Union merge, NOT whole-state last-write-wins (that clobbered the
+     Dec 15 morning merge: the server helper wrote meta.lastEditAt as
+     epoch-ms integer, Date.parse(int) is NaN, so the phone always
+     thought local was newer and pushed its stale state wholesale).
+     Rules:
+     - txns: union (multiset by date+name+amount, id-aware so edits and
+       deletions via meta.deletedTxns tombstones stick; legit same-day
+       repeats survive).
+     - accounts: union by institution+last4+type, newer updatedAt wins
+       (morning Plaid balances beat stale phone snapshot; manual
+       accounts the server doesn't know are kept).
+     - user-owned fields (subs/bills/goals/rules/budget/...): side with
+       newer meta.lastEditAt wins. That timestamp is USER edits only;
+       the morning job stamps meta.serverDataAt instead, so a server
+       data merge can never outrank an unsynced phone edit.
+     - dismissed/snapshots: union.
+     Every push pulls and merges first, so a debounced save-push can
+     never overwrite a server merge that landed in between. */
+  function tsOf(v) {
+    if (v == null) return 0;
+    if (typeof v === "number") return v < 1e12 ? v * 1000 : v; // sec or ms
+    const n = Number(v);
+    if (Number.isFinite(n) && /^\d+$/.test(String(v).trim()))
+      return n < 1e12 ? n * 1000 : n;
+    return Date.parse(v) || 0;
+  }
+  const txnKey = t => [String(t.date || "").slice(0, 10),
+    String(t.name || "").trim().toLowerCase().replace(/\s+/g, " "),
+    Math.round((+t.amount || 0) * 100)].join("|");
+  const acctKey = a => [String(a.institution || "").trim().toLowerCase(),
+    a.last4 || String(a.name || "").trim().toLowerCase(), a.type || ""].join("|");
+  const isAggregate = t => Math.abs((+t.amount || 0) - 1364.54) < 0.005 &&
+    /food & drink \(dec 1/i.test(t.name || "");
+  function mergeTxns(localTxns, remoteTxns, localNewer, tombstones) {
+    const dead = new Set((tombstones || []).map(d => d && d.id).filter(Boolean));
+    const pref = (localNewer ? localTxns : remoteTxns) || [];
+    const other = (localNewer ? remoteTxns : localTxns) || [];
+    const out = [], seenIds = new Set(), counts = {};
+    const take = t => {
+      if (!t || dead.has(t.id)) return;
+      out.push(t);
+      if (t.id) seenIds.add(t.id);
+      counts[txnKey(t)] = (counts[txnKey(t)] || 0) + 1;
+    };
+    pref.forEach(take);
+    // Add from the other side only copies beyond the preferred side's
+    // multiset count for that key (and never a second copy of an id).
+    const otherCounts = {};
+    for (const t of other) {
+      if (!t || dead.has(t.id) || (t.id && seenIds.has(t.id))) continue;
+      const k = txnKey(t);
+      otherCounts[k] = (otherCounts[k] || 0) + 1;
+      if (otherCounts[k] > (counts[k] || 0)) take(t);
+    }
+    // Seeded Dec food aggregate must not resurrect once real rows exist.
+    const cleaned = out.length > 10 ? out.filter(t => !isAggregate(t)) : out;
+    return cleaned.sort((a, b) =>
+      String(a.date).localeCompare(String(b.date)) ||
+      txnKey(a).localeCompare(txnKey(b)) ||
+      String(a.id || "").localeCompare(String(b.id || "")));
+  }
+  function mergeAccounts(localAccts, remoteAccts, localNewer) {
+    const byKey = new Map();
+    const put = (a, isLocal) => {
+      if (!a) return;
+      const k = acctKey(a), cur = byKey.get(k);
+      if (!cur) { byKey.set(k, a); return; }
+      const ta = tsOf(a.updatedAt), tc = tsOf(cur.updatedAt);
+      if (ta > tc || (ta === tc && isLocal === localNewer)) byKey.set(k, a);
+    };
+    (remoteAccts || []).forEach(a => put(a, false));
+    (localAccts || []).forEach(a => put(a, true));
+    return [...byKey.values()].sort((a, b) => acctKey(a).localeCompare(acctKey(b)));
+  }
+  const unionJSON = (a, b) => {
+    const seen = new Set(), out = [];
+    for (const x of [...(a || []), ...(b || [])]) {
+      const k = JSON.stringify(x);
+      if (!seen.has(k)) { seen.add(k); out.push(x); }
+    }
+    return out;
+  };
+  function mergeStates(localState, remoteState) {
+    if (!remoteState) return localState;
+    if (!localState) return remoteState;
+    const lt = tsOf(localState.meta?.lastEditAt);
+    const rt = tsOf(remoteState.meta?.lastEditAt);
+    // Fresh/seed local (never edited) must not outrank real cloud data.
+    const localNewer = lt > 0 && lt >= rt;
+    const base = localNewer ? localState : remoteState;
+    const tombstones = unionJSON(localState.meta?.deletedTxns,
+      remoteState.meta?.deletedTxns);
+    const merged = {
+      ...remoteState, ...localState, ...base,
+      txns: mergeTxns(localState.txns, remoteState.txns, localNewer, tombstones),
+      accounts: mergeAccounts(localState.accounts, remoteState.accounts, localNewer),
+      dismissed: unionJSON(localState.dismissed, remoteState.dismissed),
+      snapshots: unionJSON(localState.snapshots, remoteState.snapshots),
+      meta: {
+        ...(remoteState.meta || {}), ...(localState.meta || {}), ...(base.meta || {}),
+        deletedTxns: tombstones,
+        lastEditAt: lt || rt ? new Date(Math.max(lt, rt)).toISOString() : null,
+        serverDataAt: [localState.meta?.serverDataAt, remoteState.meta?.serverDataAt]
+          .sort((x, y) => tsOf(y) - tsOf(x))[0] || null,
+      },
+    };
+    return merged;
+  }
+  const sameState = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  /* Pure decision, unit-testable (kept for compatibility). */
   function decide(remoteState, localState) {
     if (!remoteState) return "push";
-    const r = Date.parse(remoteState.meta?.lastEditAt || 0) || 0;
-    const l = Date.parse(localState.meta?.lastEditAt || 0) || 0;
+    const r = tsOf(remoteState.meta?.lastEditAt);
+    const l = tsOf(localState.meta?.lastEditAt);
     if (r > l) return "adopt";
     if (l > r) return "push";
     return "none";
@@ -524,59 +635,46 @@ window.BooperSync = (() => {
     const rows = await res.json();
     return rows && rows[0] ? rows[0] : null;
   }
-  async function push() {
-    if (!enabled || !session) return;
-    if (pushing) { pushQueued = true; return; }
-    if (!(await sessionFresh())) return;
-    pushing = true;
-    setStatus("syncing");
-    try {
-      const res = await api("/rest/v1/booper_state?on_conflict=user_id", {
-        method: "POST",
-        headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
-        body: JSON.stringify({ user_id: session.user.id, state }),
-      });
-      if (!res.ok) throw new Error("push " + res.status);
-      setMeta({ lastSyncedAt: new Date().toISOString() });
-      setStatus(navigator.onLine ? "synced" : "offline");
-    } catch (e) {
-      if (status !== "offline") setStatus("error");
-    } finally {
-      pushing = false;
-      if (pushQueued) { pushQueued = false; schedulePush(300); }
-    }
+  async function pushState(s) {
+    const res = await api("/rest/v1/booper_state?on_conflict=user_id", {
+      method: "POST",
+      headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
+      body: JSON.stringify({ user_id: session.user.id, state: s }),
+    });
+    if (!res.ok) throw new Error("push " + res.status);
   }
-  function adopt(remoteState) {
+  function adoptMerged(merged) {
     try {
       localStorage.setItem(BACKUP_KEY, JSON.stringify({ savedAt: new Date().toISOString(), state }));
     } catch (e) {}
-    state = migrate(remoteState);
+    state = migrate(merged);
     try { localStorage.setItem("booperMoneyV1", JSON.stringify(state)); } catch (e) {}
     applyTheme();
     render();
   }
-  /* Returns the outcome ("adopt"|"push"|"none"|"signed-out"|"offline"|"error")
-     so callers like pull-to-refresh can message accurately. */
+  /* Pull, union-merge, adopt locally if changed, push if cloud changed.
+     Returns "adopt"|"push"|"merge"|"none"|"signed-out"|"offline"|"error"
+     so pull-to-refresh can message accurately. */
   async function syncNow() {
     if (!enabled || !session) return "signed-out";
     if (!navigator.onLine) { setStatus("offline"); return "offline"; }
     if (!(await sessionFresh())) return "signed-out";
     setStatus("syncing");
-    let action;
+    let action = "none";
     try {
       const row = await pull();
-      action = decide(row?.state, state);
-      if (action === "adopt") {
-        adopt(row.state);
-        setMeta({ lastSyncedAt: new Date().toISOString() });
-        setStatus("synced");
-        toast("Synced — loaded newer data from the cloud");
-      } else if (action === "push") {
-        await push();
-      } else {
-        setMeta({ lastSyncedAt: new Date().toISOString() });
-        setStatus("synced");
-      }
+      const remote = row?.state || null;
+      const merged = migrate(mergeStates(state, remote));
+      const localChanged = !sameState(merged, migrate(state));
+      const remoteChanged = !remote || !sameState(merged, migrate(remote));
+      if (localChanged) adoptMerged(merged);
+      if (remoteChanged) await pushState(merged);
+      action = localChanged && remoteChanged ? "merge"
+        : localChanged ? "adopt" : remoteChanged ? "push" : "none";
+      setMeta({ lastSyncedAt: new Date().toISOString() });
+      setStatus(navigator.onLine ? "synced" : "offline");
+      if (action === "adopt" || action === "merge")
+        toast("Synced — merged newer data from the cloud");
     } catch (e) {
       if (status !== "offline") setStatus("error");
       action = navigator.onLine ? "error" : "offline";
@@ -586,6 +684,17 @@ window.BooperSync = (() => {
       if (line) line.textContent = statusText();
     }
     return action;
+  }
+  /* A save-push is just a sync: pull-merge first, never blind-overwrite. */
+  async function push() {
+    if (!enabled || !session) return;
+    if (pushing) { pushQueued = true; return; }
+    pushing = true;
+    try { await syncNow(); }
+    finally {
+      pushing = false;
+      if (pushQueued) { pushQueued = false; schedulePush(300); }
+    }
   }
   function schedulePush(delay = 2000) {
     if (!enabled || !session) return;
@@ -752,5 +861,5 @@ window.BooperSync = (() => {
   return { enabled, onSave, cardHTML, bindCard, syncNow, signInPassword, setPassword, enableFaceId, disableFaceId, showLock, showSignIn,
     get status() { return status; },
     get signedIn() { return !!session; },
-    _test: { decide, parseHash, b64uToBuf, bufToB64u, decodeOptions, credToJSON, faceCfg, get status() { return status; } } };
+    _test: { decide, mergeStates, mergeTxns, mergeAccounts, tsOf, parseHash, b64uToBuf, bufToB64u, decodeOptions, credToJSON, faceCfg, get status() { return status; } } };
 })();
