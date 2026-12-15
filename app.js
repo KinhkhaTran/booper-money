@@ -1900,6 +1900,109 @@ $("#quickAdd").onclick=()=>openModal("Add something",`<div class="quick-add">
   <button onclick="closeModal();go('spending');setTimeout(()=>document.getElementById('csvFile')?.click(),60)"><span class="qa-icon">${icon("upload")}</span><span>Import bank CSV<small>Capital One / Chase export — auto-categorized</small></span><span class="chev">${icon("chevR")}</span></button></div>`);
 $("#sidePayday").textContent=dfmt(diso(payCycle().next));
 $("#sidePaydaySub").innerHTML=`${esc(state.income.label)}<br>${money(state.income.amount)} ${state.income.frequency}`;
+/* ---------- Pull to refresh ----------
+   Swipe down at the very top: clay-arc pill follows the finger with a
+   resistance curve; releasing past the threshold pulls the newest state
+   from Supabase (syncNow adopt/push) instead of reloading the page.
+   Offline or signed out, it re-reads local state and says so. Only
+   engages at scroll-top, never inside modals/inputs/horizontal scrollers,
+   so normal scrolling, the auto-hide header and the nav are untouched. */
+(function initPullToRefresh(){
+  const ptr=$("#ptr"),label=$("#ptrLabel"),arc=$("#ptrArc"),wrap=$(".main-wrap");
+  if(!ptr||!wrap||!("ontouchstart" in window))return;
+  const THRESHOLD=68;                 /* damped px needed to trigger (~76px raw) */
+  const HOLD=58;                      /* indicator rest offset while refreshing */
+  let startX=0,startY=0,tracking=false,pulling=false,refreshing=false,wasReady=false,pull=0;
+  const vibrate=ms=>{try{navigator.vibrate&&navigator.vibrate(ms)}catch(e){}};
+  function paint(){
+    const y=pull-58;
+    ptr.style.transform=`translate(-50%,${y}px)`;
+    ptr.style.opacity=Math.min(1,pull/34);
+    if(!reducedMotion)wrap.style.transform=pull?`translateY(${pull*.55}px)`:"";
+    if(!refreshing){
+      const p=Math.min(1,pull/THRESHOLD);
+      arc.style.strokeDashoffset=88*(1-p);
+      ptr.querySelector("svg").style.transform=`rotate(${-90+pull*2.4}deg)`;
+    }
+    const ready=pull>=THRESHOLD;
+    ptr.classList.toggle("is-ready",ready&&!refreshing);
+    if(!refreshing)label.textContent=ready?"Release to refresh":"Pull to refresh";
+    if(ready&&!wasReady)vibrate(10);
+    wasReady=ready;
+  }
+  function settle(toPull,done){
+    ptr.classList.add("ptr-animating");wrap.classList.add("ptr-animating");
+    pull=toPull;paint();
+    setTimeout(()=>{ptr.classList.remove("ptr-animating");wrap.classList.remove("ptr-animating");
+      if(!toPull){wrap.style.transform="";ptr.classList.remove("is-ready","is-done")}done&&done()},
+      reducedMotion?30:390);
+  }
+  function reloadLocal(){
+    try{
+      const saved=JSON.parse(localStorage.getItem("booperMoneyV1"));
+      if(saved){state=migrate(saved);applyTheme()}
+    }catch(e){/* keep in-memory state */}
+    render();
+  }
+  async function refresh(){
+    refreshing=true;
+    ptr.classList.remove("is-ready");ptr.classList.add("is-refreshing");
+    label.textContent="Refreshing…";
+    arc.style.strokeDashoffset="";
+    ptr.querySelector("svg").style.transform="";
+    settle(HOLD);
+    const started=Date.now();
+    let outcome="local";
+    try{
+      if(window.BooperSync&&BooperSync.enabled&&BooperSync.signedIn)
+        outcome=await BooperSync.syncNow();
+      else reloadLocal();
+    }catch(e){outcome="error";reloadLocal()}
+    const wait=Math.max(0,650-(Date.now()-started));
+    await new Promise(r=>setTimeout(r,wait));
+    ptr.classList.remove("is-refreshing");ptr.classList.add("is-done");
+    label.textContent="Updated";
+    vibrate(15);
+    if(outcome==="none"||outcome==="push")toast("Up to date — everything's synced");
+    else if(outcome==="offline")toast("You're offline — showing saved data");
+    else if(outcome==="error")toast("Couldn't reach the cloud — showing saved data");
+    else if(outcome==="signed-out"||outcome==="local")
+      toast("Refreshed on this device — sign in in Settings to sync");
+    /* "adopt" already toasted from syncNow */
+    setTimeout(()=>{refreshing=false;wasReady=false;settle(0)},reducedMotion?120:480);
+  }
+  document.addEventListener("touchstart",e=>{
+    if(refreshing||e.touches.length!==1||window.scrollY>0)return;
+    if(modalDlg.open)return;
+    if(e.target.closest("input,textarea,select,.modal,.acct-track,.segmented,[data-no-ptr]"))return;
+    startX=e.touches[0].clientX;startY=e.touches[0].clientY;
+    tracking=true;pulling=false;pull=0;wasReady=false;
+  },{passive:true});
+  document.addEventListener("touchmove",e=>{
+    if(!tracking||refreshing)return;
+    const dx=e.touches[0].clientX-startX,dy=e.touches[0].clientY-startY;
+    if(!pulling){
+      if(dy<8)return;                       /* not a downward pull yet */
+      if(Math.abs(dx)>dy||window.scrollY>0){tracking=false;return}
+      pulling=true;
+      $(".topbar")?.classList.remove("topbar-hidden");
+    }
+    if(dy<=0){pull=0;paint();return}
+    e.preventDefault();                     /* own the gesture: no native PTR/rubber-band */
+    pull=120*(1-Math.exp(-dy/90));          /* resistance curve, caps ~120px */
+    paint();
+  },{passive:false});
+  const end=()=>{
+    if(!tracking)return;
+    tracking=false;
+    if(!pulling)return;
+    pulling=false;
+    if(pull>=THRESHOLD)refresh();
+    else settle(0);
+  };
+  document.addEventListener("touchend",end,{passive:true});
+  document.addEventListener("touchcancel",end,{passive:true});
+})();
 applyTheme();render();
 if("serviceWorker" in navigator&&/^https?:$/.test(location.protocol)){
   navigator.serviceWorker.register("sw.js").catch(()=>{});

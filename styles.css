@@ -916,3 +916,40 @@ html[data-theme="dark"] .tone-ink{background:#17100c}
   .acct-track{scroll-snap-type:x proximity;scroll-behavior:auto}
   .acct-dot::after{transition:none}
 }
+
+/* ===== Pull to refresh (Dec 14, 2026) =====
+   Custom gesture replaces native overscroll reload so it can trigger a
+   Supabase sync instead of a page reload. overscroll-behavior stops the
+   browser/PWA rubber-band + native PTR from fighting the gesture. */
+html,body{overscroll-behavior-y:none}
+.ptr{position:fixed;top:calc(10px + env(safe-area-inset-top));left:50%;z-index:60;
+  display:flex;align-items:center;gap:9px;padding:7px 16px 7px 9px;
+  background:var(--paper);border:1.5px solid var(--line);border-radius:99px;
+  box-shadow:var(--shadow-pop);pointer-events:none;opacity:0;
+  transform:translate(-50%,-72px);will-change:transform,opacity}
+.ptr-bowl{display:grid;place-items:center;width:34px;height:34px;flex:none;
+  border-radius:50%;background:var(--clay-soft)}
+.ptr svg{display:block;transform:rotate(-90deg)}
+.ptr-track{fill:none;stroke:var(--line);stroke-width:3.5}
+.ptr-arc{fill:none;stroke:var(--clay);stroke-width:3.5;stroke-linecap:round;
+  stroke-dasharray:88;stroke-dashoffset:88}
+.ptr-label{font-size:13px;font-weight:750;color:var(--text-2);white-space:nowrap}
+.ptr.is-ready .ptr-bowl{background:var(--clay)}
+.ptr.is-ready .ptr-track{stroke:rgba(253,250,242,.35)}
+.ptr.is-ready .ptr-arc{stroke:#fdfaf2}
+.ptr.is-ready .ptr-label{color:var(--clay-deep)}
+html[data-theme="dark"] .ptr.is-ready .ptr-label{color:var(--clay)}
+.ptr.is-refreshing .ptr-bowl{background:var(--clay)}
+.ptr.is-refreshing .ptr-track{stroke:rgba(253,250,242,.35)}
+.ptr.is-refreshing .ptr-arc{stroke:#fdfaf2;stroke-dashoffset:58;
+  animation:ptrSpin .8s linear infinite;transform-origin:50% 50%}
+@keyframes ptrSpin{to{transform:rotate(360deg)}}
+.ptr.is-done .ptr-bowl{background:var(--olive)}
+.ptr.is-done .ptr-arc{stroke:#fdfaf2;stroke-dashoffset:0}
+.ptr.is-done .ptr-track{stroke:rgba(253,250,242,.35)}
+.ptr-animating{transition:transform .38s var(--ease),opacity .3s var(--ease)}
+.main-wrap.ptr-animating{transition:transform .38s var(--ease)}
+@media(prefers-reduced-motion:reduce){
+  .ptr.is-refreshing .ptr-arc{animation:none}
+  .ptr-animating,.main-wrap.ptr-animating{transition:none}
+}

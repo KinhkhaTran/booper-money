@@ -13,9 +13,18 @@
 <title>Booper Money — Subscriptions, bills &amp; budget</title>
 <meta name="description" content="Booper Money: track subscriptions, bills, spending and your budget rule in one clean dashboard.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23c4704f'/%3E%3Ctext x='32' y='45' font-family='Georgia,serif' font-size='38' font-weight='700' fill='%23fdfaf2' text-anchor='middle'%3Eb%3C/text%3E%3C/svg%3E">
-<link rel="stylesheet" href="styles.css?v=12">
+<link rel="stylesheet" href="styles.css?v=13">
 </head>
 <body>
+<div class="ptr" id="ptr" aria-hidden="true">
+  <span class="ptr-bowl">
+    <svg viewBox="0 0 36 36" width="30" height="30" aria-hidden="true">
+      <circle class="ptr-track" cx="18" cy="18" r="14"></circle>
+      <circle class="ptr-arc" id="ptrArc" cx="18" cy="18" r="14"></circle>
+    </svg>
+  </span>
+  <span class="ptr-label" id="ptrLabel">Pull to refresh</span>
+</div>
 <div class="app">
   <aside class="sidebar">
     <div class="brand">
@@ -77,7 +86,7 @@
 </dialog>
 <div class="toast-wrap" id="toastWrap" aria-live="polite"></div>
 
-<script src="app.js?v=12"></script>
-<script src="sync.js?v=12"></script>
+<script src="app.js?v=13"></script>
+<script src="sync.js?v=13"></script>
 </body>
 </html>

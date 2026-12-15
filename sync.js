@@ -217,13 +217,17 @@ window.BooperSync = (() => {
     applyTheme();
     render();
   }
+  /* Returns the outcome ("adopt"|"push"|"none"|"signed-out"|"offline"|"error")
+     so callers like pull-to-refresh can message accurately. */
   async function syncNow() {
-    if (!enabled || !session) return;
-    if (!(await sessionFresh())) return;
+    if (!enabled || !session) return "signed-out";
+    if (!navigator.onLine) { setStatus("offline"); return "offline"; }
+    if (!(await sessionFresh())) return "signed-out";
     setStatus("syncing");
+    let action;
     try {
       const row = await pull();
-      const action = decide(row?.state, state);
+      action = decide(row?.state, state);
       if (action === "adopt") {
         adopt(row.state);
         setMeta({ lastSyncedAt: new Date().toISOString() });
@@ -237,11 +241,13 @@ window.BooperSync = (() => {
       }
     } catch (e) {
       if (status !== "offline") setStatus("error");
+      action = navigator.onLine ? "error" : "offline";
     }
     if (typeof view !== "undefined" && view === "settings") {
       const line = document.getElementById("syncStatusLine");
       if (line) line.textContent = statusText();
     }
+    return action;
   }
   function schedulePush(delay = 2000) {
     if (!enabled || !session) return;
@@ -316,5 +322,7 @@ window.BooperSync = (() => {
   }
 
   return { enabled, onSave, cardHTML, bindCard, syncNow,
+    get status() { return status; },
+    get signedIn() { return !!session; },
     _test: { decide, parseHash, get status() { return status; } } };
 })();
