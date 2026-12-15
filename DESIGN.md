@@ -97,3 +97,7 @@ Full audit: `docs/audit-2026-12-14.md`. Shipped in response, same F2 system:
   dissolve under it; page bottom padding 150px + safe-area clears the
   floating nav. Bar charts: shorter, dashed gridlines, faint full-height
   tracks + $0 labels so empty months read intentional.
+- Row names/meta wrap to two lines instead of ellipsis-crushing (subs,
+  bills, transactions, coming-up); on mobile the sub status badge drops
+  under the amount so name+meta get the width. Donut center label names
+  what it totals (month / per month), never a hard-coded "THIS MONTH".

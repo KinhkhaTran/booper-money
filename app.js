@@ -2,7 +2,7 @@
 /* Booper Money — original personal-finance dashboard. All data is local. */
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const money=n=>"$"+Number(n||0).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
-const money0=n=>"$"+Math.round(Number(n||0)).toLocaleString("en-US");
+const money0=n=>{const v=Math.round(Number(n||0));return(v<0?"−$":"$")+Math.abs(v).toLocaleString("en-US")};
 /* Dimmed-cents rendering for display amounts. Plain money() stays for toasts/sentences.
    Approximate amounts get a ~ prefix everywhere via amtHTML()/amtText(). */
 const moneyHTML=(n,approx)=>{const v=Number(n||0),neg=v<0,[d,c]=Math.abs(v).toFixed(2).split(".");
@@ -182,10 +182,31 @@ function migrate(s){
   });
   out.bills=(s.bills||[]).map(x=>({approx:/approx/i.test(x.note||"")||undefined,...x,
     anchorDay:x.anchorDay||(x.next?dparse(x.next).getDate():1)}));
-  const fixedNames=new Set([...out.subs.map(x=>x.name),...out.bills.map(x=>x.name)]);
+  /* Auto-fixed matching: name alone is too loose with 2 years of imports —
+     every "Amazon" purchase and "Apple" charge matched the $7.37/$15.81
+     subs and vanished from variable spending. Bills keep name-only
+     (distinctive names, varying amounts); subs also need a near-tracked
+     amount (incl. price history) or the same amount repeated >=3x (old
+     prices). Recomputed for name-matched txns so already-saved misfires
+     heal on load; manual flags on other names are untouched. */
+  const billNames=new Set(out.bills.map(x=>x.name));
+  const subAmounts={};
+  out.subs.forEach(x=>{(subAmounts[x.name]=subAmounts[x.name]||[]).push(x.amount,
+    ...((x.priceHistory||[]).map(p=>p.amount)))});
+  const nameAmounts={};
+  (s.txns||[]).forEach(t=>{if(subAmounts[t.name])
+    (nameAmounts[t.name]=nameAmounts[t.name]||[]).push(t.amount)});
+  const nearAmt=(a,b)=>Math.abs(a-b)<=Math.max(.5,Math.abs(b)*.03);
+  const autoFixed=t=>{
+    if(billNames.has(t.name))return true;
+    const tracked=subAmounts[t.name];if(!tracked)return null;
+    return tracked.some(a=>nearAmt(t.amount,a))
+      ||(nameAmounts[t.name]||[]).filter(a=>nearAmt(a,t.amount)).length>=3;
+  };
   out.txns=(s.txns||[]).map(t=>{
     const txn={...t};
-    if(txn.fixedCost===undefined&&fixedNames.has(txn.name))txn.fixedCost=true;
+    const af=autoFixed(txn);
+    if(af===true)txn.fixedCost=true;else if(af===false)delete txn.fixedCost;
     if(/Food & drink \(Dec 1/.test(txn.name)&&!txn.periodStart)txn.periodStart="2026-12-01";
     return txn;
   });
@@ -339,21 +360,23 @@ function categoryTotals(monthDate){
   const map={};
   state.txns.filter(t=>!t.fixedCost&&!t.transfer).forEach(t=>{
     const amt=txnAmountIn(t,start,end);
-    if(amt>0)map[t.category]=(map[t.category]||0)+amt;
+    if(amt)map[t.category]=(map[t.category]||0)+amt; /* refunds net against their category */
   });
-  return Object.entries(map).sort((a,b)=>b[1]-a[1]);
+  return Object.entries(map).filter(([,v])=>v!==0).sort((a,b)=>b[1]-a[1]);
 }
 function topCats(cats){
   if(cats.length<=6)return cats;
   const rest=cats.slice(5).reduce((a,[,v])=>a+v,0);
-  return [...cats.slice(0,5),["Other",rest]];
+  /* "Other" is also a real category — don't show two legend rows with it */
+  const label=cats.some(([n])=>n==="Other")?"Everything else":"Other";
+  return [...cats.slice(0,5),[label,rest]];
 }
 function stackedBar(cats){
   const total=cats.reduce((a,[,v])=>a+v,0)||1;
   return `<div class="stacked" role="img" aria-label="Spending share by category">${cats.map(([n,v],i)=>
     `<i style="--c:${COLORS[i%COLORS.length]};width:${v/total*100}%" title="${esc(n)} ${money0(v)}"></i>`).join("")}</div>`;
 }
-function donut(entries){
+function donut(entries,label="THIS MONTH",totalOverride){
   const total=entries.reduce((a,[,v])=>a+v,0)||1;let acc=0;const R=72,C=2*Math.PI*R;
   const segs=entries.map(([name,v],i)=>{
     const frac=v/total,off=acc;acc+=frac;
@@ -362,8 +385,8 @@ function donut(entries){
   }).join("");
   return `<svg class="donut-svg" width="176" height="176" viewBox="0 0 180 180" role="img" aria-label="Spending by category">
     <circle cx="90" cy="90" r="${R}" fill="none" stroke="var(--border-strong)" stroke-width="17" opacity=".55"/>${segs}
-    <text x="90" y="85" text-anchor="middle" fill="var(--text-3)" font-size="10.5" font-weight="650" letter-spacing="1.2">THIS MONTH</text>
-    <text x="90" y="112" text-anchor="middle" fill="var(--text)" font-family="Georgia,serif" font-size="27" font-weight="700" letter-spacing="-.5">${money0(total)}</text></svg>`;
+    <text x="90" y="85" text-anchor="middle" fill="var(--text-3)" font-size="10.5" font-weight="650" letter-spacing="1.2">${esc(label)}</text>
+    <text x="90" y="112" text-anchor="middle" fill="var(--text)" font-family="Georgia,serif" font-size="27" font-weight="700" letter-spacing="-.5">${money0(totalOverride??total)}</text></svg>`;
 }
 function duePill(next){
   const d=daysUntil(next);
@@ -751,7 +774,7 @@ function renderSubs(){
   </div>
   ${suggestionsHtml()}
   <div class="card mb"><h2>Where subs money goes</h2><p class="sub">Monthly cost by service — tap a slice</p>
-    <div class="donut-wrap">${donut(topCats(activeSubs().map(s=>[s.name,monthlyOf(s)]).sort((a,b)=>b[1]-a[1])))}
+    <div class="donut-wrap">${donut(topCats(activeSubs().map(s=>[s.name,monthlyOf(s)]).sort((a,b)=>b[1]-a[1])),"PER MONTH")}
     <div class="legend">${topCats(activeSubs().map(s=>[s.name,monthlyOf(s)]).sort((a,b)=>b[1]-a[1]))
       .map(([n,v],i)=>`<div><span class="dot" style="--c:${COLORS[i%COLORS.length]}"></span><span class="legend-name">${esc(n)}</span><b>${money0(v)}/mo</b></div>`).join("")}</div></div>
   </div>
@@ -987,7 +1010,9 @@ function renderSpending(){
   const pace=total/Math.max(day,1)*dim;
   const essentials=incomeMonthly()*state.budget.essentials/100,fun=incomeMonthly()*state.budget.fun/100;
   const monthLabel=spendCursor.toLocaleDateString("en-US",{month:"long",year:"numeric"});
-  const donutCats=topCats(cats);
+  const donutCats=topCats(cats.filter(([,v])=>v>0));
+  const posTotal=donutCats.reduce((a,[,v])=>a+v,0);
+  const negCats=cats.filter(([,v])=>v<0);
   $("#view-spending").innerHTML=`
   <div class="spend-head">
     <div class="month-switcher">
@@ -1002,9 +1027,9 @@ function renderSpending(){
   ${queueHtml()}
   <div class="grid two-even mb">
     <div class="card"><h2>Where it went</h2><p class="sub">${monthLabel} · ${money0(total)} variable</p>
-      ${cats.length?`<div class="donut-wrap">${donut(donutCats)}<div class="legend">
-        ${donutCats.map(([n,v],i)=>`<div><span class="dot" style="--c:${COLORS[i%COLORS.length]}"></span><span class="legend-name">${esc(n)}</span><span class="pct">${total?Math.round(v/total*100):0}%</span><b>${money0(v)}</b></div>`).join("")}
-      </div></div>`:emptyState("receipt","No spending this month","Import a Capital One or Chase CSV, or add a transaction below.")}
+      ${donutCats.length?`<div class="donut-wrap">${donut(donutCats,spendCursor.toLocaleDateString("en-US",{month:"short",year:"numeric"}).toUpperCase(),total)}<div class="legend">
+        ${donutCats.map(([n,v],i)=>`<div><span class="dot" style="--c:${COLORS[i%COLORS.length]}"></span><span class="legend-name">${esc(n)}</span><span class="pct">${posTotal?Math.round(v/posTotal*100):0}%</span><b>${money0(v)}</b></div>`).join("")}
+      </div></div>${negCats.length?`<p class="chart-note">Refunds netted in the total: ${negCats.map(([n,v])=>`${esc(n)} ${money0(v)}`).join(" · ")}</p>`:""}`:emptyState("receipt","No spending this month","Import a Capital One or Chase CSV, or add a transaction below.")}
     </div>
     <div class="card"><h2>6-month trend</h2><p class="sub">Pacing to ${money0(pace)}${isCurrent?` · budget ${money0(essentials+fun)}`:""}</p>
       ${barChart(trendData(6,spendCursor))}
@@ -1028,7 +1053,7 @@ function renderSpending(){
 function txnListHtml(){
   const mStart=new Date(spendCursor.getFullYear(),spendCursor.getMonth(),1);
   const mEnd=new Date(spendCursor.getFullYear(),spendCursor.getMonth()+1,0);
-  let txns=[...state.txns].filter(t=>txnAmountIn(t,mStart,mEnd)>0)
+  let txns=[...state.txns].filter(t=>txnAmountIn(t,mStart,mEnd)!==0) /* refunds stay visible/editable */
     .sort((a,b)=>b.date.localeCompare(a.date));
   if(txnQuery)txns=txns.filter(t=>(t.name+t.category).toLowerCase().includes(txnQuery.toLowerCase()));
   if(!txns.length)return emptyState("receipt","No transactions","Nothing in this month matches.");

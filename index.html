@@ -19,7 +19,7 @@ try{var f=JSON.parse(localStorage.getItem("booperFaceId")),ses=localStorage.getI
 if(!ses)document.documentElement.classList.add("booper-signed-out");
 else if(f&&f.enabled)document.documentElement.classList.add("booper-locked");
 var st=JSON.parse(localStorage.getItem("booperMoneyV1"));if(st&&st.theme)document.documentElement.dataset.theme=st.theme;}catch(e){}</script>
-<link rel="stylesheet" href="styles.css?v=18">
+<link rel="stylesheet" href="styles.css?v=19">
 </head>
 <body>
 <div class="ptr" id="ptr" aria-hidden="true">
@@ -92,7 +92,7 @@ var st=JSON.parse(localStorage.getItem("booperMoneyV1"));if(st&&st.theme)documen
 </dialog>
 <div class="toast-wrap" id="toastWrap" aria-live="polite"></div>
 
-<script src="app.js?v=18"></script>
-<script src="sync.js?v=18"></script>
+<script src="app.js?v=19"></script>
+<script src="sync.js?v=19"></script>
 </body>
 </html>
