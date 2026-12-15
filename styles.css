@@ -736,6 +736,29 @@ button.budget-btn:hover{background:var(--inset)}
 .queue-select{max-width:150px;flex:none}
 .csv-preview{max-height:300px;overflow:auto}
 .suggest-card{border-color:var(--olive)}
+/* detected-subscription rows: name gets the width, actions drop below —
+   never squeeze avatar+name+amount+2 buttons onto one phone-width line */
+.suggest-row{display:grid;align-items:center;column-gap:13px;row-gap:10px;
+  grid-template-columns:44px minmax(0,1fr) auto;
+  grid-template-areas:"avatar main amt" "actions actions actions";
+  padding:15px 6px;margin:0 -6px;border-bottom:1.5px solid var(--rowline);border-radius:14px}
+.suggest-row:last-child{border-bottom:0}
+.suggest-row .avatar{grid-area:avatar;width:44px;height:44px;font-size:18px}
+.suggest-main{grid-area:main;min-width:0}
+.suggest-main strong{display:block;font-size:15.5px;font-weight:700;line-height:1.3;
+  overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.suggest-main>span{display:block;color:var(--text-3);font-size:13px;font-weight:600;line-height:1.45;margin-top:1px}
+.suggest-row .row-amt{grid-area:amt}
+.suggest-actions{grid-area:actions;display:flex;gap:10px}
+.suggest-actions .btn{flex:1;min-height:40px}
+.suggest-actions .btn.ghost{flex:0 1 auto;border:1.5px solid var(--line)}
+.suggest-more{margin-top:10px}
+@media (min-width:720px){
+  .suggest-row{grid-template-columns:44px minmax(0,1fr) auto auto;
+    grid-template-areas:"avatar main amt actions"}
+  .suggest-actions .btn{flex:none;padding-left:20px;padding-right:20px}
+}
+
 
 /* goals + net worth */
 .goal-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px;margin-top:14px}

@@ -1639,53 +1639,120 @@ function confirmCSVImport(){
   toast(`Imported ${fresh.length} transactions${uncat?` — ${uncat} need a category`:""}`);
 }
 
-/* ===== Recurring + price-change detection ===== */
+/* ===== Recurring detection =====
+   Strict on purpose (Dec 14, 2026): with 2 years / ~2,000 imported txns the
+   loose median-gap version suggested 50 junk rows (restaurants, rideshares,
+   one-off travel at "$467/wk"). A candidate now needs ALL of:
+   - same merchant AND near-identical amount (cluster within max($0.50, 3%))
+   - >=3 charges at that amount (>=2 for yearly), on distinct dates
+   - regular interval: median gap in cycle range AND >=70% of gaps in range
+   - recent: last charge within ~2.5 cycles (weekly 21d, biweekly 45d,
+     monthly 75d, yearly 430d)
+   - not mostly Food & drink / Groceries / Transport / Shopping, and not a
+     known non-subscription merchant (rideshare, delivery, gas, transit…)
+   - not already tracked as a sub/bill (token match, so Anthropic charges
+     don't resurface next to tracked "Claude (Anthropic)", EDC layaway
+     charges don't resurface next to the EDC bill, etc.)
+   Ranked by confidence; UI shows top 8, rest behind "Show more". */
+const SUGGEST_EXCL_CATS=new Set(["Food & drink","Groceries","Transport","Shopping"]);
+const SUGGEST_BLOCK=/^(UBER|LYFT|DOORDASH|GRUBHUB|TARGET|WALMART|WALGREENS|CVS|MTA|VENTRA|SHELL|CHEVRON|SPEEDWAY|KWIK TRIP|FOREIGN TRANSACTION FEE|CANTEEN)\b|\b(CAFE|COFFEE|RESTAURANT|PARKING|TOLL|AIRLINES|AIR LINES|VENDING)\b/;
+const SUGGEST_GENERIC=new Set(["CAPITAL","ANNUAL","LAYAWAY","INSURANCE","ENERGY","FITNESS","PRIME","MONEY","SERVICES","ONLINE","PAYMENT"]);
+const SUGGEST_CYCLES=[
+  {cycle:"weekly",  lo:5,  hi:9,   step:7,   maxAge:21,  min:3, per:"wk"},
+  {cycle:"biweekly",lo:12, hi:16,  step:14,  maxAge:45,  min:3, per:"2wk"},
+  {cycle:"monthly", lo:25, hi:35,  step:30,  maxAge:75,  min:3, per:"mo"},
+  {cycle:"yearly",  lo:330,hi:400, step:365, maxAge:430, min:2, per:"yr"}];
 function detectRecurring(){
   const groups={};
-  state.txns.filter(t=>!t.transfer&&!t.periodStart&&t.amount>0).forEach(t=>{
+  state.txns.filter(t=>!t.transfer&&!t.periodStart&&t.amount>=1).forEach(t=>{
     const key=normMerchant(t.name);if(!key)return;
     (groups[key]=groups[key]||[]).push(t);
   });
-  const known=[...state.subs,...state.bills].map(x=>normMerchant(x.name));
+  const known=[...state.subs,...state.bills].map(x=>normMerchant(x.name)).filter(Boolean);
+  const knownTokens=known.map(k=>new Set(k.split(" ").filter(t=>t.length>=3&&!SUGGEST_GENERIC.has(t))));
+  const isKnown=key=>{
+    const toks=new Set(key.split(" ").filter(t=>t.length>=3&&!SUGGEST_GENERIC.has(t)));
+    return known.some((k,i)=>key===k||key.startsWith(k+" ")||k.startsWith(key+" ")
+      ||[...toks].some(t=>knownTokens[i].has(t)));
+  };
+  const dismissed=new Set(state.dismissed||[]);
   const out=[];
   Object.entries(groups).forEach(([key,list])=>{
-    if(list.length<2)return;
-    if((state.dismissed||[]).includes(key))return;
-    const keyTokens=new Set(key.split(" ").filter(t=>t.length>=4));
-    if(known.some(k=>k&&(key.includes(k)||k.includes(key)
-      ||k.split(" ").some(t=>t.length>=4&&keyTokens.has(t)))))return;
+    if(dismissed.has(key)||isKnown(key)||SUGGEST_BLOCK.test(key))return;
     const sorted=[...list].sort((a,b)=>a.date.localeCompare(b.date));
-    const gaps=[];
-    for(let i=1;i<sorted.length;i++)gaps.push(Math.round((dparse(sorted[i].date)-dparse(sorted[i-1].date))/864e5));
-    gaps.sort((a,b)=>a-b);
-    const med=gaps[Math.floor(gaps.length/2)];
-    const cycle=med>=25&&med<=35?"monthly":med>=5&&med<=9?"weekly":med>=330&&med<=400?"yearly":null;
-    if(!cycle)return;
-    const last=sorted[sorted.length-1],prev=sorted[sorted.length-2];
-    const priceChange=prev&&Math.abs(last.amount-prev.amount)/prev.amount>.02
-      ?{from:prev.amount,to:last.amount}:null;
-    const step=cycle==="weekly"?7:cycle==="yearly"?365:30;
-    let next=addDays(dparse(last.date),step);
-    while(next<TODAY)next=addDays(next,step);
-    out.push({key,name:last.name.replace(/\s+/g," ").trim(),amount:last.amount,cycle,
-      count:sorted.length,lastDate:last.date,next:diso(next),priceChange,
-      category:last.category!=="Uncategorized"?last.category:"Subscriptions"});
+    /* cluster charges by near-identical amount */
+    const clusters=[];
+    [...sorted].sort((a,b)=>a.amount-b.amount).forEach(t=>{
+      const c=clusters[clusters.length-1];
+      if(c&&t.amount-c[0].amount<=Math.max(.5,c[0].amount*.03))c.push(t);
+      else clusters.push([t]);
+    });
+    let best=null;
+    clusters.forEach(cluster=>{
+      const byDate=[...new Map(cluster.map(t=>[t.date,t])).values()]
+        .sort((a,b)=>a.date.localeCompare(b.date));
+      const cats={};byDate.forEach(t=>cats[t.category]=(cats[t.category]||0)+1);
+      const topCat=Object.entries(cats).sort((a,b)=>b[1]-a[1])[0];
+      if(topCat&&SUGGEST_EXCL_CATS.has(topCat[0])&&topCat[1]/byDate.length>=.5)return;
+      const gaps=[];
+      for(let i=1;i<byDate.length;i++)
+        gaps.push(Math.round((dparse(byDate[i].date)-dparse(byDate[i-1].date))/864e5));
+      if(!gaps.length)return;
+      const med=[...gaps].sort((a,b)=>a-b)[Math.floor(gaps.length/2)];
+      const spec=SUGGEST_CYCLES.find(s=>med>=s.lo&&med<=s.hi);
+      if(!spec||byDate.length<spec.min)return;
+      const regularity=gaps.filter(g=>g>=spec.lo&&g<=spec.hi).length/gaps.length;
+      if(regularity<.7)return;
+      const last=byDate[byDate.length-1];
+      const age=Math.round((TODAY-dparse(last.date))/864e5);
+      if(age>spec.maxAge)return;
+      const amount=Math.round(byDate.reduce((s,t)=>s+t.amount,0)/byDate.length*100)/100;
+      if(dismissed.has(key+"|"+amount.toFixed(2)))return;
+      const spread=(Math.max(...byDate.map(t=>t.amount))-Math.min(...byDate.map(t=>t.amount)))/amount;
+      const confidence=regularity*2+Math.min(byDate.length,8)/4
+        +(1-Math.max(age,0)/spec.maxAge)+Math.max(0,1-spread*10);
+      /* price change: a different, repeated amount right before this cluster */
+      let priceChange=null;
+      const before=sorted.filter(t=>t.date<byDate[0].date
+        &&Math.abs(t.amount-amount)/amount>.03);
+      if(before.length>=2){
+        const prev=before[before.length-1];
+        const gapDays=Math.round((dparse(byDate[0].date)-dparse(prev.date))/864e5);
+        if(gapDays>=spec.lo&&gapDays<=spec.hi*1.6
+          &&before.filter(t=>Math.abs(t.amount-prev.amount)<=Math.max(.5,prev.amount*.03)).length>=2)
+          priceChange={from:prev.amount,to:amount};
+      }
+      let next=addDays(dparse(last.date),spec.step);
+      while(next<TODAY)next=addDays(next,spec.step);
+      const cand={key:key+"|"+amount.toFixed(2),merchantKey:key,
+        name:last.name.replace(/\s+/g," ").trim(),amount,cycle:spec.cycle,per:spec.per,
+        count:byDate.length,lastDate:last.date,next:diso(next),priceChange,confidence,
+        category:topCat&&topCat[0]!=="Uncategorized"?topCat[0]:"Subscriptions"};
+      if(!best||cand.confidence>best.confidence)best=cand;
+    });
+    if(best)out.push(best);
   });
-  return out.sort((a,b)=>b.amount-a.amount);
+  return out.sort((a,b)=>b.confidence-a.confidence||b.amount-a.amount);
 }
+let suggestExpanded=false;
 function suggestionsHtml(){
   const sug=detectRecurring();
   if(!sug.length)return"";
+  const shown=suggestExpanded?sug:sug.slice(0,8);
   return `<div class="card suggest-card mb"><div class="card-head"><h2>Found ${sug.length} possible subscription${sug.length===1?"":"s"}</h2></div>
-    <p class="sub">Charged on a regular cycle in your transactions, but not tracked yet.</p>
-    <div class="list">${sug.map(s=>`<div class="row">
+    <p class="sub">Same amount, regular cycle, charged recently — and not tracked yet.</p>
+    <div class="list">${shown.map(s=>`<div class="suggest-row">
       <span class="avatar" style="--c:${colorFor(s.name)}">${initials(s.name)}</span>
-      <div class="row-main"><strong>${esc(s.name)}</strong>
+      <div class="suggest-main"><strong>${esc(s.name)}</strong>
       <span>${s.cycle} · seen ${s.count}× · last ${dfmt(s.lastDate)}${s.priceChange?` · <b class="warn">price ${money(s.priceChange.from)} → ${money(s.priceChange.to)}</b>`:""}</span></div>
-      <div class="row-amt"><strong>${moneyHTML(s.amount)}</strong><span>/${s.cycle==="monthly"?"mo":s.cycle==="weekly"?"wk":"yr"}</span></div>
-      <button class="btn small primary" onclick="confirmSuggestion('${esc(s.key)}')">Track</button>
-      <button class="btn small ghost" onclick="dismissSuggestion('${esc(s.key)}')">Not recurring</button>
-    </div>`).join("")}</div></div>`;
+      <div class="row-amt"><strong>${moneyHTML(s.amount)}</strong><span>/${s.per}</span></div>
+      <div class="suggest-actions">
+        <button class="btn small primary" onclick="confirmSuggestion('${esc(s.key)}')">Track</button>
+        <button class="btn small ghost" onclick="dismissSuggestion('${esc(s.key)}')">Not recurring</button>
+      </div>
+    </div>`).join("")}</div>
+    ${sug.length>8?`<button class="btn small ghost suggest-more" onclick="suggestExpanded=!suggestExpanded;renderSubs()">${suggestExpanded?"Show fewer":`Show ${sug.length-8} more`}</button>`:""}
+    </div>`;
 }
 function confirmSuggestion(key){
   const s=detectRecurring().find(x=>x.key===key);if(!s)return;
@@ -1693,7 +1760,7 @@ function confirmSuggestion(key){
     category:s.category,status:"active",note:"Detected from imported transactions",
     anchorDay:dparse(s.next).getDate(),lastCharged:s.lastDate,
     priceHistory:s.priceChange?[{date:s.lastDate,amount:s.priceChange.from},{date:s.lastDate,amount:s.priceChange.to}]:undefined});
-  save();updateBadges();renderSubs();toast(`Tracking ${s.name} — ${money(s.amount)}/${s.cycle==="monthly"?"mo":s.cycle}`);
+  save();updateBadges();renderSubs();toast(`Tracking ${s.name} — ${money(s.amount)}/${s.per}`);
 }
 function dismissSuggestion(key){
   state.dismissed=state.dismissed||[];state.dismissed.push(key);
