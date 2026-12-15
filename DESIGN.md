@@ -65,3 +65,22 @@ emil-design-eng, brainstorming, systematic-debugging, test-driven-development,
 verification-before-completion (obra/superpowers), reverse-engineer-anything.
 Use them for any UI/code change; screenshot-verify at 390px and 1280px
 (light + dark) before shipping.
+
+## Audit expansion (Dec 14, 2026 evening)
+Full audit: `docs/audit-2026-12-14.md`. Shipped in response, same F2 system:
+- Charts over numbers: 6-month spending bars (dashboard + Spending), spending
+  and subscriptions donuts (visible on mobile now), bills+subs stacked
+  6-month chart, safe-to-spend arc gauge in breakdown, goal rings,
+  net-worth line from snapshots. Hand-drawn SVG, tap a bar/point for values.
+- Calendars function: dashboard + Bills days are buttons opening a day sheet
+  (due / spent / items), month prev/next on both, plain legend.
+- Dashboard decluttered: KPI wall, category/paycheck/alert cards removed;
+  hero → action → coming up → calendar → tiles → trend → goals/net-worth.
+- Schema v3: categories+budgets mapped to 25/15/50/10 buckets with pace
+  bars, auto-categorize rules, needs-categorization queue, CSV import
+  (Capital One/Chase auto-detect, dedupe, transfers, refunds), recurring +
+  price-change detection with confirm/dismiss, sinking-fund goals
+  (auto-suggested from yearly bills/EDC), manual net-worth accounts +
+  snapshots. v2 data migrates in place.
+- Backend call: stay static + CSV now; Supabase sync phase 2; Plaid phase 3
+  (needs server for secrets). See audit doc.

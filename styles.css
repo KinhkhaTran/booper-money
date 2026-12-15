@@ -613,7 +613,8 @@ html[data-theme="dark"] .empty-icon{color:var(--clay)}
   .alert-body{flex:1 1 calc(100% - 52px)}
   .alert .btn{margin-left:51px}
   .stacked-wrap{display:block}
-  .donut-svg{display:none}
+  .donut-svg{width:150px;height:150px}
+  .donut-wrap{justify-content:center}
   .donut-wrap{margin-top:4px}
   .legend{min-width:0;width:100%}
   .toast-wrap{bottom:auto;top:calc(12px + env(safe-area-inset-top))}
@@ -647,3 +648,91 @@ html[data-theme="dark"] .empty-icon{color:var(--clay)}
   .ticker-seq{flex-wrap:wrap;row-gap:4px}
   .ticker-group[aria-hidden="true"],.ticker-seq[aria-hidden="true"]{display:none}
 }
+
+/* ===== Charts, calendars, budgets, goals, net worth (audit expansion) ===== */
+.chart-svg{width:100%;height:auto;display:block}
+.chart-val{font-size:11px;font-weight:750;fill:var(--text-2);font-variant-numeric:tabular-nums}
+.chart-lab{font-size:11px;font-weight:700;fill:var(--text-3)}
+.chart-bar{cursor:pointer}
+.chart-bar rect{animation:barRise .7s var(--ease) both}
+@keyframes barRise{from{transform:scaleY(0)}to{transform:scaleY(1)}}
+.chart-bar:hover rect,.chart-bar:hover circle{filter:brightness(1.08)}
+.gauge-svg{width:170px;max-width:60vw;display:block;margin:0 auto}
+.gauge-val{font-family:var(--serif);font-size:30px;font-weight:700;fill:var(--text)}
+.gauge-arc,.ring-arc{animation:arcIn .9s var(--ease) both}
+@keyframes arcIn{from{stroke-dasharray:0 999}}
+.ring-svg{flex:none}
+.ring-val{font-family:var(--serif);font-size:17px;font-weight:700;fill:var(--text)}
+.line-path{stroke-dasharray:1200;animation:lineIn 1.1s var(--ease) both}
+@keyframes lineIn{from{stroke-dashoffset:1200}to{stroke-dashoffset:0}}
+.chart-legend{display:flex;gap:14px;flex-wrap:wrap;margin-top:8px;font-size:12.5px;font-weight:700;color:var(--text-2)}
+.chart-legend i{width:10px;height:10px;border-radius:3px;display:inline-block;margin-right:5px}
+.chart-note{font-size:12.5px;color:var(--text-3);font-weight:600;margin-top:8px}
+.plan-strip{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:22px}
+.plan-btn{display:flex;align-items:center;gap:14px;text-align:left;background:var(--paper);
+  border:1.5px solid var(--line);border-radius:var(--r-lg);padding:16px 18px;box-shadow:var(--shadow-card);
+  transition:transform .15s var(--ease)}
+.plan-btn:hover{transform:translateY(-1px)}
+.plan-btn strong{display:block;font-family:var(--serif);font-size:19px}
+.plan-btn span{color:var(--text-3);font-size:12.5px;font-weight:650}
+@media(max-width:560px){.plan-strip{grid-template-columns:1fr}}
+
+/* tappable calendar days */
+button.mday{font:inherit;cursor:pointer;transition:transform .12s var(--ease),outline-color .12s}
+button.mday:hover{outline:2px solid var(--border-strong);outline-offset:1px}
+button.mday:active{transform:scale(.94)}
+button.mday.selected{outline:2.5px solid var(--clay-deep);outline-offset:1px}
+.cal-nav{display:flex;align-items:center;gap:6px}
+.cal-hint{font-size:12.5px;font-weight:700;color:var(--clay-deep)}
+html[data-theme="dark"] .cal-hint{color:var(--clay)}
+.day-summary{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:14px}
+.day-summary>div{background:var(--inset);border:1.5px solid var(--line);border-radius:var(--r-md);padding:12px 14px}
+.day-summary span{display:block;font-size:12px;font-weight:750;color:var(--text-3)}
+.day-summary strong{font-family:var(--serif);font-size:20px}
+button.day{font:inherit;text-align:left;cursor:pointer;width:100%}
+button.day:hover{outline:2px solid var(--border-strong);outline-offset:-2px}
+button.day:active{transform:scale(.97)}
+
+/* budgets + rules + queue */
+.bucket-chips{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:8px}
+.bucket-chip{text-align:left;background:var(--inset);border:1.5px solid var(--line);
+  border-radius:var(--r-md);padding:13px 15px;display:grid;gap:2px}
+.bucket-chip span{font-size:12.5px;font-weight:750;color:var(--text-2)}
+.bucket-chip strong{font-family:var(--serif);font-size:23px;line-height:1.1}
+.bucket-chip small{color:var(--text-3);font-weight:650;font-size:12px}
+.bucket-chip .bar{margin-top:7px}
+button.budget-btn{width:100%;text-align:left;font:inherit;color:inherit;display:block;cursor:pointer;border-radius:12px}
+button.budget-btn:hover{background:var(--inset)}
+.bucket-tag{font-size:11px;font-weight:750;color:var(--text-3);background:var(--inset);
+  border-radius:99px;padding:2px 8px;margin-left:5px;vertical-align:1px}
+.budget-note{display:block;font-size:12px;font-weight:650;color:var(--text-3);margin-top:6px}
+.pace-bar{position:relative;overflow:visible}
+.pace-bar>i{border-radius:999px}
+.pace-mark{position:absolute;top:-3px;width:2.5px;height:16px;background:var(--ink);border-radius:2px;opacity:.55}
+.rules-box{margin-top:14px;border-top:1.5px solid var(--rowline);padding-top:12px}
+.rules-box summary{font-weight:750;cursor:pointer;padding:6px 0}
+.queue-card{border-color:var(--ochre)}
+.queue-select{max-width:150px;flex:none}
+.csv-preview{max-height:300px;overflow:auto}
+.suggest-card{border-color:var(--olive)}
+
+/* goals + net worth */
+.goal-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px;margin-top:14px}
+.goal-card{display:flex;gap:15px;align-items:center;background:var(--inset);
+  border:1.5px solid var(--line);border-radius:var(--r-lg);padding:16px}
+.goal-main{min-width:0}
+.goal-main strong{display:block;font-family:var(--serif);font-size:18px}
+.goal-main>span{display:block;color:var(--text-2);font-size:13px;font-weight:650;margin-top:2px}
+.nw-hero{display:flex;align-items:baseline;gap:14px;margin:10px 0 4px}
+.nw-hero span{font-weight:750;color:var(--text-2)}
+.nw-hero strong{font-family:var(--serif);font-size:38px;letter-spacing:-.02em}
+.nw-bars{margin-bottom:10px}
+@media(prefers-reduced-motion:reduce){
+  .chart-bar rect,.gauge-arc,.ring-arc,.line-path{animation:none}
+}
+
+/* audit fixes: budget bars inside buttons, calendar/switcher wrapping */
+button.budget-btn .bar{display:block;position:relative;margin-top:2px}
+.cal-nav b{white-space:nowrap}
+.month-switcher strong{white-space:nowrap}
+@media(max-width:560px){.calhead b{font-size:19px}.calhead span{font-size:12px}}

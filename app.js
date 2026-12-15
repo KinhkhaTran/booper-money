@@ -113,13 +113,14 @@ const guideFor=name=>GUIDES[name]||{url:"https://www.google.com/search?q="+encod
 /* ---------- State: seed, migrate, persist ----------
    Lifecycle status: active | trial | review (unsure) | cancelling | cancelled.
    v1 used keep/later/cancel — migrate() maps them without wiping user data. */
-const SCHEMA_VERSION=2;
+const SCHEMA_VERSION=3;
 function seed(){return{
   schemaVersion:SCHEMA_VERSION,
   theme:"light",
   budget:{investing:25,emergency:15,essentials:50,fun:10},
   income:{amount:3193.14,frequency:"biweekly",next:"2026-12-25",label:"Capital One payroll"},
   meta:{lastBackupAt:null,lastEditAt:null,icsGeneratedAt:null,icsStale:false,f2Theme:true},
+  categories:defaultCategories(),rules:[],goals:[],accounts:[],snapshots:[],dismissed:[],
   subs:[
     {id:uid(),name:"Claude (Anthropic)",amount:100,cycle:"monthly",next:"2026-12-16",category:"AI tools",status:"active",note:"Max plan",lastCharged:"2026-11-16"},
     {id:uid(),name:"EXOS Capital One Fitness",amount:25,cycle:"monthly",next:"2027-01-03",category:"Health",status:"active",note:"",lastCharged:"2026-12-03"},
@@ -178,6 +179,12 @@ function migrate(s){
     if(/Food & drink \(Dec 1/.test(txn.name)&&!txn.periodStart)txn.periodStart="2026-12-01";
     return txn;
   });
+  out.categories=Array.isArray(s.categories)&&s.categories.length?s.categories:defaultCategories();
+  out.rules=Array.isArray(s.rules)?s.rules:[];
+  out.goals=Array.isArray(s.goals)?s.goals:[];
+  out.accounts=Array.isArray(s.accounts)?s.accounts:[];
+  out.snapshots=Array.isArray(s.snapshots)?s.snapshots:[];
+  out.dismissed=Array.isArray(s.dismissed)?s.dismissed:[];
   out.schemaVersion=SCHEMA_VERSION;
   return out;
 }
@@ -224,7 +231,8 @@ const savedSaveM=()=>cancelledSubs().reduce((a,s)=>a+monthlyOf(s),0);
 let view="dashboard",subFilter="all",subSort="next",subQuery="",txnQuery="",
     calCursor=new Date(TODAY.getFullYear(),TODAY.getMonth(),1),
     spendCursor=new Date(TODAY.getFullYear(),TODAY.getMonth(),1),
-    comingExpanded=false;
+    comingExpanded=false,
+    dashCalCursor=new Date(TODAY.getFullYear(),TODAY.getMonth(),1);
 
 /* Payday cycle: next payday rolls forward by 14 days; last payday is 14 before. */
 function payCycle(){
@@ -246,7 +254,7 @@ function txnAmountIn(t,start,end){
 /* Variable spending only — fixed-cost transactions (already counted as
    bills/subs) are excluded so nothing double-counts. */
 function variableSpent(start,end){
-  return state.txns.filter(t=>!t.fixedCost).reduce((a,t)=>a+txnAmountIn(t,start,end),0);
+  return state.txns.filter(t=>!t.fixedCost&&!t.transfer).reduce((a,t)=>a+txnAmountIn(t,start,end),0);
 }
 function fixedDueBefore(payday){
   const items=[];
@@ -310,13 +318,15 @@ function alerts(){
   const funBudget=incomeMonthly()*state.budget.fun/100;
   if(food>funBudget)a.push({icon:"alert",cls:"",title:"Food & drink pacing high",body:`${money(food)} so far this month vs a ${money0(funBudget)} fun budget (${state.budget.fun}% rule). Already ${money0(food-funBudget)} over.`});
   state.bills.filter(b=>b.cycle==="yearly").forEach(b=>a.push({icon:"calendar",cls:"blue",title:`${b.name}: ${money0(b.amount)}`,body:`Annual fee lands ${dfmtY(nextOccurrence(b))}. Set aside ${money(b.amount/12)}/mo so it never surprises you.`}));
+  const uncat=state.txns.filter(t=>t.category==="Uncategorized"&&!t.transfer).length;
+  if(uncat)a.push({icon:"help",cls:"",title:`${uncat} transaction${uncat===1?"":"s"} need a category`,body:"File them in Spending so budgets and charts stay honest."});
   return a;
 }
 function categoryTotals(monthDate){
   const start=new Date(monthDate.getFullYear(),monthDate.getMonth(),1);
   const end=new Date(monthDate.getFullYear(),monthDate.getMonth()+1,0);
   const map={};
-  state.txns.filter(t=>!t.fixedCost).forEach(t=>{
+  state.txns.filter(t=>!t.fixedCost&&!t.transfer).forEach(t=>{
     const amt=txnAmountIn(t,start,end);
     if(amt>0)map[t.category]=(map[t.category]||0)+amt;
   });
@@ -432,8 +442,10 @@ function needsActionHtml(excludeId){
 function openSafeBreakdown(){
   const s=safeToSpend();
   const row=(label,amt,cls="")=>`<div class="break-row"><span>${label}</span><strong class="${cls}">${amt}</strong></div>`;
+  const allowance=s.paycheck-s.savings-s.fixed;
   openModal("Safe to spend",`
-    <p class="sub" style="margin-bottom:14px">Until payday on <b>${dfmtY(s.nextPayday)}</b> (${s.daysLeft} days). Tap any number's row in the app to change the inputs.</p>
+    ${gaugeArc(allowance>0?s.variable/allowance:1,"of allowance spent")}
+    <p class="sub" style="margin-bottom:14px">Until payday on <b>${dfmtY(s.nextPayday)}</b> (${s.daysLeft} days).</p>
     ${row(`Paycheck (${dfmt(s.lastPayday)})`,"+"+money(s.paycheck),"pos")}
     ${row(`Savings rule — investing ${state.budget.investing}% + emergency ${state.budget.emergency}%`,"−"+money(s.savings))}
     ${row(`Fixed due before payday (${s.fixedItems.length} charges)`,"−"+money(s.fixed))}
@@ -445,19 +457,20 @@ function openSafeBreakdown(){
 /* Dashboard month calendar — heat from daily variable transactions only
    (aggregate period totals are not broken into fake daily values);
    dots mark bills/renewals/deadlines due that day. */
+function moveDashCal(n){dashCalCursor=new Date(dashCalCursor.getFullYear(),dashCalCursor.getMonth()+n,1);renderDashboard()}
 function monthCalendarHtml(food){
-  const y=TODAY.getFullYear(),m=TODAY.getMonth();
+  const y=dashCalCursor.getFullYear(),m=dashCalCursor.getMonth();
   const mStart=new Date(y,m,1),mEnd=new Date(y,m+1,0),dim=mEnd.getDate();
   const daily={};
-  state.txns.filter(t=>!t.fixedCost&&!t.periodStart).forEach(t=>{
+  state.txns.filter(t=>!t.fixedCost&&!t.transfer&&!t.periodStart).forEach(t=>{
     const d=dparse(t.date);
     if(d>=mStart&&d<=mEnd)daily[t.date]=(daily[t.date]||0)+t.amount;
   });
   const maxDay=Math.max(0,...Object.values(daily));
-  const due=new Set();
-  const mark=(x)=>occurrencesBetween(x,TODAY>mStart?TODAY:mStart,mEnd).forEach(iso=>due.add(iso));
+  const due=new Set(),deadline=new Set();
+  const mark=(x)=>occurrencesBetween(x,mStart,mEnd).forEach(iso=>due.add(iso));
   state.bills.forEach(mark);activeSubs().forEach(mark);
-  cancellingSubs().forEach(s=>{const d=s.cancel?.deadline;if(d&&dparse(d)>=TODAY&&dparse(d)<=mEnd)due.add(d)});
+  cancellingSubs().forEach(s=>{const d=s.cancel?.deadline;if(d&&dparse(d)>=mStart&&dparse(d)<=mEnd)deadline.add(d)});
   let cells="";
   for(let i=0;i<mStart.getDay();i++)cells+='<div class="mday blank"></div>';
   for(let d=1;d<=dim;d++){
@@ -465,29 +478,31 @@ function monthCalendarHtml(food){
     let cls="";
     if(iso===diso(TODAY))cls="today";
     else if(amt>0&&maxDay>0){const r=amt/maxDay;cls=r<=.33?"s1":r<=.66?"s2":r<=.85?"s3":"s4"}
-    else if(d>TODAY.getDate())cls="future";
-    cells+=`<div class="mday ${cls}" ${amt?`title="${money(amt)} spent"`:""}><span>${d}</span><span class="dots">${due.has(iso)?"<i></i>":""}</span></div>`;
+    else if(dparse(iso)>TODAY)cls="future";
+    cells+=`<button type="button" class="mday ${cls}" onclick="openDaySheet('${iso}')"
+      aria-label="${dfmtY(iso)}${due.has(iso)?", bill due":""}${amt?`, ${money(amt)} spent`:""} — view day">
+      <span>${d}</span><span class="dots">${deadline.has(iso)?'<i style="background:var(--neg)"></i>':due.has(iso)?"<i></i>":""}</span></button>`;
   }
-  const monthName=TODAY.toLocaleDateString("en-US",{month:"long"});
-  const nextCharge=upcoming(60)[0];
-  const heaviest=Object.entries(daily).sort((a,b)=>b[1]-a[1])[0];
-  const note=heaviest
-    ?`<b>Heaviest day: ${dfmt(heaviest[0])}</b> at ${money(heaviest[1])} of variable spending.${nextCharge?` Next charge: ${esc(nextCharge.name)}, ${relDay(nextCharge.next)}.`:""}`
-    :`Daily spending isn't broken out yet — add transactions and heavier days will shade darker.${nextCharge?` Next charge: <b>${esc(nextCharge.name)}</b>, ${relDay(nextCharge.next)}.`:""}`;
-  return `<h2 class="sec">${monthName}, so far</h2>
-  <div class="sub2">${maxDay>0?"Darker days were heavier spending days":"A dot marks a bill coming due"}</div>
+  const monthName=dashCalCursor.toLocaleDateString("en-US",{month:"long"});
+  const isCur=y===TODAY.getFullYear()&&m===TODAY.getMonth();
+  return `<h2 class="sec">Calendar</h2>
+  <div class="sub2 cal-hint">Tap any day to see what's due and what you spent</div>
   <div class="calcard">
-    <div class="calhead"><b>${monthName} ${y}</b><span class="num">${food>0?money(food)+" on food":money0(variableSpent(mStart,TODAY))+" variable"}</span></div>
-    <div class="calsub">A dot marks a bill coming due</div>
+    <div class="calhead"><div class="cal-nav">
+      <button class="icon-btn plain" onclick="moveDashCal(-1)" aria-label="Previous month">${icon("chevL")}</button>
+      <b>${monthName} ${y}</b>
+      <button class="icon-btn plain" onclick="moveDashCal(1)" aria-label="Next month">${icon("chevR")}</button>
+      ${isCur?"":'<button class="btn small ghost" onclick="dashCalCursor=new Date(TODAY.getFullYear(),TODAY.getMonth(),1);renderDashboard()">Today</button>'}
+    </div><span class="num">${money0(variableSpent(mStart,isCur?TODAY:mEnd))} spent</span></div>
     <div class="dow-row">${["S","M","T","W","T","F","S"].map(d=>`<div>${d}</div>`).join("")}</div>
     <div class="month-cal">${cells}</div>
     <div class="cal-legend2">
-      ${maxDay>0?`<span><i style="background:var(--olive-soft)"></i>light</span>
-      <span><i style="background:var(--ochre-soft)"></i>medium</span>
-      <span><i style="background:var(--clay-soft)"></i>heavy</span>`:""}
+      <span><i style="background:var(--clay)"></i>today</span>
       <span><i style="background:var(--ink)"></i>bill due</span>
-      <span><i style="background:var(--clay)"></i>today</span></div>
-    <div class="calnote">${note}</div>
+      <span><i style="background:var(--neg)"></i>cancel deadline</span>
+      ${maxDay>0?`<span><i style="background:var(--olive-soft)"></i>light spend</span>
+      <span><i style="background:var(--clay-soft)"></i>heavy spend</span>`
+      :`<span>spending shades in as daily transactions are added</span>`}</div>
   </div>`;
 }
 function renderDashboard(){
@@ -572,28 +587,25 @@ function renderDashboard(){
       <div class="subdots">${activeSubs().map((x,i)=>`<i style="background:${COLORS[i%COLORS.length]}"></i>`).join("")}</div>
       <small>a month across ${activeSubs().length} services — ${money0(subs*12)} a year</small></div></div>
   </div>
-  <div class="grid three mt">
-    <div class="card kpi"><span class="label">Bills</span><div class="value">${money0(bills)}<small>/mo</small></div><span class="delta">Rent, auto, insurance &amp; more</span></div>
-    <div class="card kpi"><span class="label">Spent this month</span><div class="value">${money0(spent)}</div><span class="delta">Variable only — fixed bills counted separately</span></div>
-    <div class="card kpi savings"><span class="label">Cancel savings</span><div class="value pos">${moneyHTML(savedSaveM())}<small>/mo saved</small></div><span class="delta">${money(pendingSaveM())}/mo pending verification</span></div>
+  <h2 class="sec">Spending trend</h2>
+  <div class="sub2">Variable spending, last 6 months — tap a bar</div>
+  <div class="card">${barChart(trendData(6))}
+    <div class="chart-note">${spent>0?`${money0(spent)} so far in ${TODAY.toLocaleDateString("en-US",{month:"long"})}. Fixed bills aren't counted here.`:"Import a bank CSV in Spending and this chart comes alive."}
+    <button class="see-all" onclick="go('spending')">Open Spending ${icon("chevR")}</button></div>
   </div>
-  <div class="grid two mt">
-    <div class="card"><h2>Spending by category</h2><p class="sub">${TODAY.toLocaleDateString("en-US",{month:"long"})} variable spending</p>
-      <div class="stacked-wrap">${stackedBar(cats)}</div>
-      <div class="donut-wrap">${donut(cats)}<div class="legend">
-        ${cats.map(([n,v],i)=>`<div><span class="dot" style="--c:${COLORS[i%COLORS.length]}"></span>${esc(n)}<span class="pct">${Math.round(v/catTotal*100)}%</span><b>${money0(v)}</b></div>`).join("")}
-      </div></div>
-    </div>
-    <div class="card"><div class="card-head"><div><h2>Your paycheck rule</h2><p class="sub">Per ${money(perCheck)} paycheck</p></div>
-      <button class="btn small ghost right" onclick="go('settings')">Edit ${icon("chevR")}</button></div>
-      ${buckets.map(([n,p,c])=>`<div class="budget-row"><div class="budget-head"><strong>${n}</strong><span>${p}% · ${money(perCheck*p/100)}</span></div>
-        <div class="bar"><i style="--c:${c};--w:${Math.min(p,100)}%"></i></div></div>`).join("")}
-    </div>
+  <div class="plan-strip">
+    <button type="button" class="plan-btn" onclick="go('insights')">
+      ${(state.goals||[]).length?ring(Math.min(...state.goals.map(g=>g.target?g.saved/g.target:0)),"#7d8560",62):ring(0,"#7d8560",62)}
+      <span><strong>Goals</strong><span>${(state.goals||[]).length?`${state.goals.length} sinking fund${state.goals.length===1?"":"s"} in progress`:"Save for annual fees, a little per paycheck"}</span></span>
+    </button>
+    <button type="button" class="plan-btn" onclick="go('insights')">
+      <span class="avatar" style="--c:#c4704f">${icon("wallet")}</span>
+      <span><strong>Net worth</strong><span>${(state.accounts||[]).length?money0(nwTotals().net)+" across "+state.accounts.length+" accounts":"Add balances, watch the line grow"}</span></span>
+    </button>
   </div>
-  <div class="card mt"><div class="card-head"><div class="flex"><h2>Alerts</h2><span class="pill amber">${al.length} to review</span></div>
+  ${al.length?`<div class="card mt"><div class="card-head"><div class="flex"><h2>Needs a look</h2><span class="pill amber">${al.length}</span></div>
     <button class="btn small right" onclick="go('insights')">All insights</button></div>
-    ${al.slice(0,3).map(alertHtml).join("")||emptyState("party","All clear","Nothing needs your attention right now.")}
-  </div>`;
+    ${alertHtml(al[0])}</div>`:""}`;
 }
 
 /* ---------- Subscriptions ---------- */
@@ -616,7 +628,7 @@ function subRowHtml(s){
         <span class="sub-title"><strong>${esc(s.name)}</strong>${s.flag?`<span class="pill ${s.flag==="unknown"?"red":"amber"}">${s.flag}</span>`:""}</span>
         <span class="sub-meta">${meta}</span>
       </span>
-      <span class="sub-amt"><strong>${amtHTML(s)}</strong><span>/mo</span></span>
+      <span class="sub-amt"><strong>${amtHTML(s)}</strong><span>/${s.cycle==="yearly"?"yr":s.cycle==="weekly"?"wk":"mo"}</span></span>
       ${STATUS_BADGE[s.status]||""}
       <span class="row-chev">${icon("chevR")}</span>
     </button>`;
@@ -635,9 +647,15 @@ function renderSubs(){
   $("#view-subs").innerHTML=`
   <div class="grid kpis mb">
     <div class="card kpi"><span class="label">Active total</span><div class="value">${moneyHTML(subsMonthly())}<small>/mo</small></div><span class="delta">${money0(subsMonthly()*12)} per year</span></div>
-    <div class="card kpi"><span class="label">Subscriptions</span><div class="value">${state.subs.length}</div><span class="delta">${activeSubs().length} keeping · ${cancelling.length} cancelling</span></div>
+    <div class="card kpi"><span class="label">Subscriptions</span><div class="value">${state.subs.length}</div><span class="delta">${activeSubs().length} keeping/unsure · ${cancelling.length} cancelling</span></div>
     <div class="card kpi savings"><span class="label">Saved (verified)</span><div class="value pos">${moneyHTML(savedSaveM())}<small>/mo</small></div><span class="delta">${money(pendingSaveM())}/mo pending · ${money0((savedSaveM()+pendingSaveM())*12)}/yr total</span></div>
     <div class="card kpi"><span class="label">Biggest</span><div class="value">${biggest?amtHTML(biggest):"—"}</div><span class="delta">${biggest?esc(biggest.name):""}</span></div>
+  </div>
+  ${suggestionsHtml()}
+  <div class="card mb"><h2>Where subs money goes</h2><p class="sub">Monthly cost by service — tap a slice</p>
+    <div class="donut-wrap">${donut(topCats(activeSubs().map(s=>[s.name,monthlyOf(s)]).sort((a,b)=>b[1]-a[1])))}
+    <div class="legend">${topCats(activeSubs().map(s=>[s.name,monthlyOf(s)]).sort((a,b)=>b[1]-a[1]))
+      .map(([n,v],i)=>`<div><span class="dot" style="--c:${COLORS[i%COLORS.length]}"></span>${esc(n)}<b>${money0(v)}/mo</b></div>`).join("")}</div></div>
   </div>
   ${cancelling.length?`<div class="card cancelling-card mb"><div class="needs-head">${icon("scissors")}Cancelling</div>
     <div class="list">${needsAction().map(({sub:s,deadline,missed})=>`
@@ -811,9 +829,10 @@ function renderBills(){
   while(pay<=mEnd){add(diso(pay),"Payday — "+state.income.label,"pay",state.income.amount);pay=addDays(pay,14)}
   let cells="";
   for(let i=0;i<42;i++){const d=new Date(start.getTime()+i*864e5),iso=diso(d),ev=events[iso]||[];
-    cells+=`<div class="day ${d.getMonth()!==m?"out":""} ${iso===diso(TODAY)?"today":""}"><b>${d.getDate()}</b>
+    cells+=`<button type="button" class="day ${d.getMonth()!==m?"out":""} ${iso===diso(TODAY)?"today":""}"
+      onclick="openDaySheet('${iso}')" aria-label="${dfmtY(iso)}${ev.length?": "+ev.map(e=>e.label).join(", "):""} — view day"><b>${d.getDate()}</b>
       ${ev.slice(0,3).map(e=>`<span class="cal-item ${e.cls}" title="${esc(e.label)}">${esc(e.label.split(" ")[0])}</span>`).join("")}
-      ${ev.length>3?`<span class="cal-more">+${ev.length-3} more</span>`:""}</div>`}
+      ${ev.length>3?`<span class="cal-more">+${ev.length-3} more</span>`:""}</button>`}
   const monthTotal=agenda.filter(e=>e.cls!=="pay"&&e.cls!=="cancel").reduce((a,e)=>a+e.amt,0);
   const nextBill=[...state.bills].sort((a,b)=>nextOccurrence(a).localeCompare(nextOccurrence(b)))[0];
   const{next:nextPay}=payCycle();
@@ -824,6 +843,10 @@ function renderBills(){
     <div class="card kpi"><span class="label">Next bill</span><div class="value" style="font-size:20px;padding-top:3px">${nextBill?esc(nextBill.name):"—"}</div><span class="delta">${nextBill?`${dfmt(nextOccurrence(nextBill))} · ${relDay(nextOccurrence(nextBill))} · ${amtText(nextBill)}`:""}</span></div>
     <div class="card kpi"><span class="label">Next payday</span><div class="value">${dfmt(diso(nextPay))}</div><span class="delta pos">+${money(state.income.amount)}</span></div>
   </div>
+  <div class="card mb"><h2>Next 6 months due</h2><p class="sub">Bills + subscriptions stacked — tap a bar</p>
+    ${stackedChart(billsAheadData(6))}
+    <div class="chart-legend"><span><i style="background:#c4704f"></i>Bills</span><span><i style="background:#d9a441"></i>Subscriptions</span></div>
+  </div>
   <div class="grid two">
     <div class="card">
       <div class="calendar-head">
@@ -833,6 +856,7 @@ function renderBills(){
       </div>
       <div class="cal">${["SUN","MON","TUE","WED","THU","FRI","SAT"].map(d=>`<div class="dow">${d}</div>`).join("")}${cells}</div>
       <div class="cal-legend"><span><i></i>Bill</span><span><i class="sub"></i>Subscription</span><span><i class="pay"></i>Payday</span><span><i class="cancel"></i>Deadline</span></div>
+      <p class="chart-note">Tap any day for details. ${calCursor.toLocaleDateString("en-US",{month:"long"})} total due: <b>${money0(monthTotal)}</b>.</p>
       <h3 class="detail-h">${calCursor.toLocaleDateString("en-US",{month:"long"})} agenda</h3>
       <div class="list agenda">${agenda.sort((a,b)=>a.iso.localeCompare(b.iso)).map(e=>`<div class="row">
         <span class="agenda-dot ${e.cls}"></span>
@@ -864,30 +888,33 @@ function renderSpending(){
   const day=isCurrent?TODAY.getDate():mEnd.getDate(),dim=mEnd.getDate();
   const pace=total/Math.max(day,1)*dim;
   const essentials=incomeMonthly()*state.budget.essentials/100,fun=incomeMonthly()*state.budget.fun/100;
-  const food=cats.find(c=>c[0]==="Food & drink")?.[1]||0;
-  const foodDelta=food-fun;
-  const foodNote=foodDelta>0?`Fun budget ${money0(fun)} — ${money0(foodDelta)} over`
-    :`Fun budget ${money0(fun)} — ${money0(-foodDelta)} of headroom`;
   const monthLabel=spendCursor.toLocaleDateString("en-US",{month:"long",year:"numeric"});
+  const donutCats=topCats(cats);
   $("#view-spending").innerHTML=`
   <div class="month-switcher">
     <button class="icon-btn plain" onclick="moveSpend(-1)" aria-label="Previous month">${icon("chevL")}</button>
     <strong>${monthLabel}</strong>
     <button class="icon-btn plain" onclick="moveSpend(1)" aria-label="Next month" ${isCurrent?"disabled":""}>${icon("chevR")}</button>
     ${isCurrent?"":'<button class="btn small ghost" onclick="spendCursor=new Date(TODAY.getFullYear(),TODAY.getMonth(),1);renderSpending()">This month</button>'}
+    <span class="spacer" style="flex:1"></span>
+    <button class="btn small primary" onclick="document.getElementById('csvFile').click()">${icon("upload")}Import bank CSV</button>
+    <input type="file" id="csvFile" accept=".csv,text/csv" hidden onchange="importCSV(this)">
   </div>
-  <div class="grid kpis mb">
-    <div class="card kpi"><span class="label">Variable spending</span><div class="value">${money0(total)}</div><span class="delta">${isCurrent?`Day ${day} of ${dim}`:monthLabel} · fixed bills excluded</span></div>
-    <div class="card kpi"><span class="label">${isCurrent?"Pacing to":"Month total"}</span><div class="value ${pace>essentials+fun?"neg":""}">${money0(pace)}</div><span class="delta">Essentials + fun budget ${money0(essentials+fun)}</span></div>
-    <div class="card kpi"><span class="label">Food &amp; drink</span><div class="value ${foodDelta>0?"warn":""}">${money0(food)}</div><span class="delta">${foodNote}</span></div>
-    <div class="card kpi"><span class="label">Daily average</span><div class="value">${money0(total/Math.max(day,1))}</div><span class="delta">Across variable categories</span></div>
+  ${queueHtml()}
+  <div class="grid two-even mb">
+    <div class="card"><h2>Where it went</h2><p class="sub">${monthLabel} · ${money0(total)} variable</p>
+      ${cats.length?`<div class="donut-wrap">${donut(donutCats)}<div class="legend">
+        ${donutCats.map(([n,v],i)=>`<div><span class="dot" style="--c:${COLORS[i%COLORS.length]}"></span>${esc(n)}<span class="pct">${total?Math.round(v/total*100):0}%</span><b>${money0(v)}</b></div>`).join("")}
+      </div></div>`:emptyState("receipt","No spending this month","Import a Capital One or Chase CSV, or add a transaction below.")}
+    </div>
+    <div class="card"><h2>6-month trend</h2><p class="sub">Pacing to ${money0(pace)}${isCurrent?` · essentials+fun budget ${money0(essentials+fun)}`:""}</p>
+      ${barChart(trendData(6,spendCursor))}
+      <div class="chart-note">Tap a bar for the month total. Fixed bills excluded.</div>
+    </div>
   </div>
   <div class="grid two">
-    <div class="card"><h2>Categories</h2><p class="sub">Share of variable spending, ${monthLabel}</p>
-      ${cats.map(([n,v],i)=>`<div class="budget-row"><div class="budget-head"><strong>${esc(n)}</strong><span>${money(v)} · ${total?Math.round(v/total*100):0}%</span></div>
-        <div class="bar"><i style="--c:${COLORS[i%COLORS.length]};--w:${total?v/total*100:0}%"></i></div></div>`).join("")||emptyState("receipt","No spending yet","Add a transaction to start tracking.")}
-      ${isCurrent?`<div class="budget-row"><div class="budget-head"><strong>Month progress</strong><span>${day} of ${dim} days</span></div>
-        <div class="bar"><i style="--c:var(--info);--w:${day/dim*100}%"></i></div></div>`:""}
+    <div class="card"><h2>Budgets</h2><p class="sub">Tap a category to set its limit. The tick mark is month pace — bar past it means spending fast.</p>
+      ${budgetsHtml(spendCursor)}
     </div>
     <div class="card"><div class="card-head"><h2>Transactions</h2>
       <button class="btn small primary right" onclick="editTxn()">${icon("plus")}Add</button></div>
@@ -897,6 +924,7 @@ function renderSpending(){
       <div class="list" id="txnList">${txnListHtml()}</div>
     </div>
   </div>`;
+  wireRuleForm();
 }
 function txnListHtml(){
   const mStart=new Date(spendCursor.getFullYear(),spendCursor.getMonth(),1);
@@ -907,8 +935,9 @@ function txnListHtml(){
   if(!txns.length)return emptyState("receipt","No transactions","Nothing in this month matches.");
   return txns.map(t=>`<div class="row">
         <div class="avatar" style="--c:${colorFor(t.category)}">${initials(t.category)}</div>
-        <div class="row-main"><strong>${esc(t.name)}</strong><span>${esc(t.category)} · ${dfmt(t.date)}${t.fixedCost?' · <span class="pill fixed-pill">Fixed</span>':""}</span></div>
-        <div class="row-amt"><strong>−${moneyHTML(t.amount)}</strong></div>
+        <button type="button" class="row-main" style="text-align:left" onclick="editTxn('${t.id}')" aria-label="Edit ${esc(t.name)}">
+          <strong>${esc(t.name)}</strong><span>${esc(t.category)} · ${dfmt(t.date)}${t.fixedCost?' · <span class="pill fixed-pill">Fixed</span>':""}${t.transfer?' · <span class="pill fixed-pill">Transfer</span>':""}${t.periodStart?' · period total':""}</span></button>
+        <div class="row-amt"><strong>${t.amount<0?"+":"−"}${moneyHTML(Math.abs(t.amount))}</strong></div>
         <button class="icon-btn plain" aria-label="Delete transaction" onclick="delTxn('${t.id}')">${icon("trash")}</button></div>`).join("");
 }
 function refreshTxnList(){const el=$("#txnList");if(el)el.innerHTML=txnListHtml()}
@@ -917,20 +946,29 @@ function delTxn(id){
   save();renderSpending();
   toast("Transaction removed",()=>{state.txns.splice(i,0,gone);save();renderSpending()});
 }
-function editTxn(){
-  openModal("Add transaction",`<form class="form" id="txnForm">
-    <div class="field full"><label for="txName">Name</label><input class="input" id="txName" name="name" required placeholder="e.g. Groceries at Kroger"></div>
-    <div class="field"><label for="txAmt">Amount ($)</label><input class="input" id="txAmt" name="amount" type="number" step="0.01" min="0" inputmode="decimal" required></div>
-    <div class="field"><label for="txDate">Date</label><input class="input" id="txDate" name="date" type="date" value="${diso(TODAY)}" required></div>
+function editTxn(id,presetDate){
+  const t=id?state.txns.find(x=>x.id===id):null;
+  const catOptions=[...(state.categories||[]).map(c=>c.name),"Transfer"];
+  openModal(t?"Edit transaction":"Add transaction",`<form class="form" id="txnForm">
+    <div class="field full"><label for="txName">Name</label><input class="input" id="txName" name="name" required placeholder="e.g. Groceries at Kroger" value="${t?esc(t.name):""}"></div>
+    <div class="field"><label for="txAmt">Amount ($)</label><input class="input" id="txAmt" name="amount" type="number" step="0.01" inputmode="decimal" required value="${t?t.amount:""}">
+      <p class="sub">Negative = refund.</p></div>
+    <div class="field"><label for="txDate">Date</label><input class="input" id="txDate" name="date" type="date" value="${t?t.date:(presetDate||diso(TODAY))}" required></div>
     <div class="field full"><label for="txCat">Category</label><select class="input" id="txCat" name="category">
-      ${["Food & drink","Groceries","Transport","Shopping","Subscriptions","Auto","Health","Entertainment","Utilities","Other"].map(c=>`<option>${c}</option>`).join("")}
+      ${catOptions.map(c=>`<option ${t&&t.category===c?"selected":""}>${esc(c)}</option>`).join("")}
     </select></div>
-    <div class="field full"><label class="check-label"><input type="checkbox" name="fixedCost"> Fixed cost (already counted as a bill/subscription)</label></div>
-    <div class="field full"><button class="btn primary" type="submit">Add transaction</button></div></form>`);
+    <div class="field full"><label class="check-label"><input type="checkbox" name="fixedCost" ${t&&t.fixedCost?"checked":""}> Fixed cost (already counted as a bill/subscription)</label></div>
+    <div class="field full flex"><button class="btn primary" type="submit">${t?"Save changes":"Add transaction"}</button>
+    ${t?`<button class="btn danger" type="button" onclick="closeModal();delTxn('${t.id}')">${icon("trash")}Delete</button>`:""}</div></form>`);
   $("#txnForm").onsubmit=e=>{e.preventDefault();const f=new FormData(e.target);
-    state.txns.push({id:uid(),name:f.get("name"),amount:+f.get("amount"),date:f.get("date"),
-      category:f.get("category"),fixedCost:!!f.get("fixedCost")});
-    save();closeModal();renderSpending();toast("Transaction added")};
+    const data={name:f.get("name"),amount:+f.get("amount"),date:f.get("date"),
+      category:f.get("category"),fixedCost:!!f.get("fixedCost")||undefined,
+      transfer:f.get("category")==="Transfer"||undefined};
+    if(t){Object.assign(t,data);t.hash=txnHash(t.date,t.amount,t.name)}
+    else state.txns.push({id:uid(),...data,hash:txnHash(data.date,data.amount,data.name)});
+    save();closeModal();
+    if(view==="spending")renderSpending();else if(view==="dashboard")renderDashboard();
+    toast(t?"Transaction saved":"Transaction added")};
 }
 
 /* ---------- Insights ---------- */
@@ -938,26 +976,17 @@ function renderInsights(){
   const al=alerts();
   const yearlySubs=subsMonthly()*12;
   const claude=state.subs.find(s=>s.name.includes("Claude"));
-  const moves=[
-    ["Cancel Rocket Money before Dec 17","Booper Money now does the tracking — that's $36/yr back.","Save $36/yr","green"],
-    ["Identify the $7.37 Amazon charge","Separate from Prime — likely a Prime Video channel or Subscribe & Save.","Save $88/yr","amber"],
-    ["Check Prime's price jump","$7.53 → $15.06 suggests the young-adult discount ended. Re-verify eligibility.","Save $90/yr","blue"],
-    ["Reconcile the two Apple charges","$15.81 + $2.99 may overlap on iCloud storage.","Save up to $36/yr","violet"]
-  ];
   $("#view-insights").innerHTML=`
   <div class="grid three mb">
     <div class="card kpi"><span class="label">Subscription burn</span><div class="value">${money0(yearlySubs)}<small>/yr</small></div><span class="delta">${Math.round(subsMonthly()/incomeMonthly()*100)}% of take-home pay</span></div>
-    <div class="card kpi"><span class="label">Claude alone</span><div class="value">${claude?money0(yearlyOf(claude))+"<small>/yr</small>":"—"}</div><span class="delta">Your biggest subscription by far</span></div>
+    <div class="card kpi"><span class="label">Biggest sub</span><div class="value">${claude?money0(yearlyOf(claude))+"<small>/yr</small>":"—"}</div><span class="delta">${claude?esc(claude.name):""}</span></div>
     <div class="card kpi savings"><span class="label">Cancel savings</span><div class="value pos">${moneyHTML(savedSaveM())}<small>/mo saved</small></div><span class="delta">${money(pendingSaveM())}/mo pending verification</span></div>
   </div>
-  <div class="card"><h2>What Booper noticed</h2><p class="sub">Duplicates, price hikes, unknown charges, deadlines and annual fees — checked against your tracked data.</p>
+  <div class="card"><h2>What Booper noticed</h2><p class="sub">Duplicates, price hikes, unknown charges, deadlines — from your tracked data.</p>
     ${al.map(alertHtml).join("")||emptyState("party","All clean","Nothing suspicious. Your subscriptions are in good shape.")}
   </div>
-  <div class="card mt"><h2>Smart moves</h2><div class="list">
-    ${moves.map(([t,b,pill,cls],i)=>`<div class="row"><div class="avatar" style="--c:${COLORS[i]}">${i+1}</div>
-      <div class="row-main"><strong>${t}</strong><span>${b}</span></div>
-      <span class="pill ${cls}">${pill}</span></div>`).join("")}
-  </div></div>`;
+  ${goalsHtml()}
+  ${netWorthHtml()}`;
 }
 
 /* ---------- Settings: budget, backup import/export, ICS ---------- */
@@ -993,9 +1022,19 @@ function renderSettings(){
       <button class="btn ${meta.icsStale?"primary":""}" onclick="downloadICS()">${icon("calendar")}Add reminders to Calendar${meta.icsStale?" (stale)":""}</button>
     </div>
   </div>
+  <div class="card mt"><h2>Bank data</h2>
+    <p class="sub">No bank login, by design. Export a CSV from Capital One or Chase and import it — parsing, dedupe and categorization happen on this device, and recurring charges get detected automatically. Automatic bank sync (Plaid) would need a server to hold secrets, so it's a deliberate later step, not a missing button.</p>
+    <div class="flex" style="margin-top:14px">
+      <button class="btn primary" onclick="document.getElementById('csvFile2').click()">${icon("upload")}Import bank CSV</button>
+      <input type="file" id="csvFile2" accept=".csv,text/csv" hidden onchange="importCSV(this)">
+    </div>
+  </div>
   <div class="card mt"><h2>Income</h2><p class="sub">${esc(state.income.label)} · ${money(state.income.amount)} ${state.income.frequency} · next payday ${dfmtY(diso(payCycle().next))} · ≈ ${money0(incomeMonthly())}/month</p></div>`;
   $("#budgetForm").onsubmit=e=>{e.preventDefault();const f=new FormData(e.target);
-    ["investing","emergency","essentials","fun"].forEach(k=>state.budget[k]=+f.get(k)||0);
+    const vals={};["investing","emergency","essentials","fun"].forEach(k=>vals[k]=+f.get(k)||0);
+    const sum=Object.values(vals).reduce((a,v)=>a+v,0);
+    if(sum!==100){toast(`Budget must total 100% — yours is ${sum}%. Nothing saved.`);return}
+    Object.assign(state.budget,vals);
     save();renderSettings();toast("Budget rule saved")};
 }
 function exportData(){
@@ -1132,6 +1171,577 @@ function deleteItem(kind,id){
   toast(`${gone.name} deleted`,()=>{arr.splice(i,0,gone);save();render()});
 }
 
+/* ===== Charts (hand-drawn SVG, data-driven, honest empty states) ===== */
+function chartTip(label){toast(label)}
+function barChart(data,{h=150,fmt=money0,empty="No data yet"}={}){
+  const max=Math.max(0,...data.map(d=>Math.abs(d.value)));
+  if(!max)return emptyState("chart",empty,"Add transactions and this chart fills in.");
+  const W=340,bw=W/data.length;
+  const bars=data.map((d,i)=>{
+    const bh=Math.max(3,Math.abs(d.value)/max*(h-44));
+    const x=i*bw+bw*.18,y=h-24-bh,w=bw*.64;
+    return `<g class="chart-bar" onclick="chartTip('${esc(d.label)}: ${fmt(d.value)}')" role="button" aria-label="${esc(d.label)} ${fmt(d.value)}">
+      <title>${esc(d.label)}: ${fmt(d.value)}</title>
+      <rect x="${x}" y="${y}" width="${w}" height="${bh}" rx="7" fill="${d.color||COLORS[i%COLORS.length]}" style="transform-origin:${x+w/2}px ${h-24}px"/>
+      <text x="${x+w/2}" y="${y-6}" text-anchor="middle" class="chart-val">${d.value?fmt(d.value):""}</text>
+      <text x="${x+w/2}" y="${h-6}" text-anchor="middle" class="chart-lab">${esc(d.label)}</text></g>`;
+  }).join("");
+  return `<svg class="chart-svg" viewBox="0 0 ${W} ${h}" role="img" aria-label="Bar chart">${bars}
+    <line x1="0" y1="${h-24}" x2="${W}" y2="${h-24}" stroke="var(--line)" stroke-width="1.5"/></svg>`;
+}
+function stackedChart(data,{h=160}={}){ /* data: {label, parts:[{value,color,name}]} */
+  const totals=data.map(d=>d.parts.reduce((a,p)=>a+p.value,0));
+  const max=Math.max(0,...totals);
+  if(!max)return emptyState("chart","Nothing scheduled","Add bills or subscriptions to see the months ahead.");
+  const W=340,bw=W/data.length;
+  const bars=data.map((d,i)=>{
+    let y=h-24;const x=i*bw+bw*.18,w=bw*.64;
+    const segs=d.parts.map(p=>{
+      const sh=p.value/max*(h-48);y-=sh;
+      return `<rect x="${x}" y="${y}" width="${w}" height="${Math.max(sh-2,0)}" rx="5" fill="${p.color}"><title>${esc(d.label)} ${esc(p.name)}: ${money0(p.value)}</title></rect>`;
+    }).join("");
+    return `<g class="chart-bar" onclick="chartTip('${esc(d.label)}: ${money0(totals[i])} due')" role="button" aria-label="${esc(d.label)} ${money0(totals[i])}">
+      ${segs}<text x="${x+w/2}" y="${y-6}" text-anchor="middle" class="chart-val">${money0(totals[i])}</text>
+      <text x="${x+w/2}" y="${h-6}" text-anchor="middle" class="chart-lab">${esc(d.label)}</text></g>`;
+  }).join("");
+  return `<svg class="chart-svg" viewBox="0 0 ${W} ${h}" role="img" aria-label="Stacked bar chart">${bars}
+    <line x1="0" y1="${h-24}" x2="${W}" y2="${h-24}" stroke="var(--line)" stroke-width="1.5"/></svg>`;
+}
+function gaugeArc(pct,label){
+  const p=Math.max(0,Math.min(pct,1)),R=64,C=Math.PI*R;
+  return `<svg class="gauge-svg" viewBox="0 0 160 92" role="img" aria-label="${esc(label)} ${Math.round(pct*100)}%">
+    <path d="M16 84 A64 64 0 0 1 144 84" fill="none" stroke="var(--inset)" stroke-width="15" stroke-linecap="round"/>
+    <path class="gauge-arc" d="M16 84 A64 64 0 0 1 144 84" fill="none" stroke="${pct>1?"var(--neg)":"var(--olive)"}" stroke-width="15" stroke-linecap="round"
+      stroke-dasharray="${p*C} ${C}"/>
+    <text x="80" y="66" text-anchor="middle" class="gauge-val">${Math.round(pct*100)}%</text>
+    <text x="80" y="84" text-anchor="middle" class="chart-lab">${esc(label)}</text></svg>`;
+}
+function ring(pct,color="#c4704f",size=76){
+  const p=Math.max(0,Math.min(pct,1)),R=30,C=2*Math.PI*R;
+  return `<svg class="ring-svg" width="${size}" height="${size}" viewBox="0 0 76 76" role="img" aria-label="${Math.round(pct*100)}% funded">
+    <circle cx="38" cy="38" r="${R}" fill="none" stroke="var(--inset)" stroke-width="9"/>
+    <circle class="ring-arc" cx="38" cy="38" r="${R}" fill="none" stroke="${color}" stroke-width="9" stroke-linecap="round"
+      stroke-dasharray="${p*C} ${C}" transform="rotate(-90 38 38)"/>
+    <text x="38" y="44" text-anchor="middle" class="ring-val">${Math.round(pct*100)}%</text></svg>`;
+}
+function lineChart(points,{h=150}={}){ /* points: {label,value} */
+  if(points.length<2)return emptyState("trending","One snapshot so far","Tap “Save snapshot” monthly and your net-worth line grows here.");
+  const W=340,pad=14,vals=points.map(p=>p.value);
+  const min=Math.min(...vals),max=Math.max(...vals),span=(max-min)||1;
+  const X=i=>pad+i*(W-2*pad)/(points.length-1);
+  const Y=v=>h-30-((v-min)/span)*(h-58);
+  const path=points.map((p,i)=>`${i?"L":"M"}${X(i).toFixed(1)} ${Y(p.value).toFixed(1)}`).join(" ");
+  const area=`${path} L${X(points.length-1)} ${h-24} L${X(0)} ${h-24} Z`;
+  return `<svg class="chart-svg" viewBox="0 0 ${W} ${h}" role="img" aria-label="Net worth over time">
+    <path d="${area}" fill="var(--olive-soft)" opacity=".65"/>
+    <path class="line-path" d="${path}" fill="none" stroke="var(--olive)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    ${points.map((p,i)=>`<g class="chart-bar" onclick="chartTip('${esc(p.label)}: ${money0(p.value)}')" role="button" aria-label="${esc(p.label)} ${money0(p.value)}">
+      <title>${esc(p.label)}: ${money0(p.value)}</title><circle cx="${X(i)}" cy="${Y(p.value)}" r="4.5" fill="var(--paper)" stroke="var(--olive)" stroke-width="2.5"/>
+      ${(i===0||i===points.length-1)?`<text x="${X(i)}" y="${h-6}" text-anchor="${i===0?"start":"end"}" class="chart-lab">${esc(p.label)}</text>
+      <text x="${X(i)}" y="${Y(p.value)-10}" text-anchor="${i===0?"start":"end"}" class="chart-val">${money0(p.value)}</text>`:""}</g>`).join("")}
+  </svg>`;
+}
+function trendData(n=6,endCursor){
+  const end=endCursor||new Date(TODAY.getFullYear(),TODAY.getMonth(),1),out=[];
+  for(let i=n-1;i>=0;i--){
+    const d=new Date(end.getFullYear(),end.getMonth()-i,1);
+    const mEnd=new Date(d.getFullYear(),d.getMonth()+1,0);
+    const cap=d.getFullYear()===TODAY.getFullYear()&&d.getMonth()===TODAY.getMonth()?TODAY:mEnd;
+    out.push({label:d.toLocaleDateString("en-US",{month:"short"}),
+      value:Math.round(variableSpent(d,cap)),color:i===0?"#c4704f":"#d9c3a5"});
+  }
+  return out;
+}
+function billsAheadData(n=6){
+  const out=[];
+  for(let i=0;i<n;i++){
+    const d=new Date(TODAY.getFullYear(),TODAY.getMonth()+i,1);
+    const mEnd=new Date(d.getFullYear(),d.getMonth()+1,0);
+    const start=i===0?TODAY:d;
+    const sum=(arr)=>arr.reduce((a,x)=>a+occurrencesBetween(x,start,mEnd).length*x.amount,0);
+    out.push({label:d.toLocaleDateString("en-US",{month:"short"}),parts:[
+      {name:"Bills",value:Math.round(sum(state.bills)),color:"#c4704f"},
+      {name:"Subs",value:Math.round(sum(activeSubs())),color:"#d9a441"}]});
+  }
+  return out;
+}
+
+/* ===== Day sheet: what happens on one calendar day ===== */
+function dayEvents(iso){
+  const d=dparse(iso),ev=[];
+  state.bills.forEach(b=>{if(occurrencesBetween(b,d,d).length)ev.push({label:b.name,amt:-b.amount,approx:b.approx,kind:"Bill"})});
+  activeSubs().forEach(s=>{if(occurrencesBetween(s,d,d).length)ev.push({label:s.name,amt:-s.amount,approx:s.approx,kind:"Subscription"})});
+  cancellingSubs().forEach(s=>{if((s.cancel?.deadline||"")===iso)ev.push({label:`Cancel ${s.name} by today`,amt:0,kind:"Deadline"})});
+  state.subs.filter(s=>s.status==="trial"&&s.trialEndsAt===iso)
+    .forEach(s=>ev.push({label:`${s.name} trial ends`,amt:-(s.convertsTo||s.amount),kind:"Trial"}));
+  let pay=payCycle().last;
+  while(pay<d)pay=addDays(pay,14);
+  if(diso(pay)===iso)ev.push({label:"Payday — "+state.income.label,amt:state.income.amount,kind:"Income"});
+  const txns=state.txns.filter(t=>t.date===iso&&!t.periodStart);
+  const agg=state.txns.filter(t=>t.periodStart&&dparse(t.periodStart)<=d&&d<=dparse(t.date));
+  return{ev,txns,agg};
+}
+function openDaySheet(iso){
+  const d=dparse(iso),{ev,txns,agg}=dayEvents(iso);
+  const title=d.toLocaleDateString("en-US",{weekday:"long",month:"long",day:"numeric"});
+  const due=ev.filter(e=>e.amt<0).reduce((a,e)=>a-e.amt,0);
+  const spent=txns.filter(t=>!t.transfer).reduce((a,t)=>a+t.amount,0);
+  const row=(label,sub,amt,cls="")=>`<div class="row"><div class="row-main"><strong>${esc(label)}</strong><span>${esc(sub)}</span></div>
+    <div class="row-amt"><strong class="${cls}">${amt}</strong></div></div>`;
+  openModal(title,`
+    <div class="day-summary">
+      <div><span>Due</span><strong>${due?money0(due):"—"}</strong></div>
+      <div><span>Spent</span><strong>${spent?money0(spent):"—"}</strong></div>
+      <div><span>${iso===diso(TODAY)?"Today":relDay(iso)}</span><strong>${ev.length+txns.length} item${ev.length+txns.length===1?"":"s"}</strong></div>
+    </div>
+    <div class="list">
+    ${ev.map(e=>row(e.label,e.kind,e.amt===0?"":(e.amt>0?"+":"−")+moneyHTML(Math.abs(e.amt),e.approx),e.amt>0?"pos":"")).join("")}
+    ${txns.map(t=>row(t.name,t.category+(t.transfer?" · transfer":""),(t.amount<0?"+":"−")+moneyHTML(Math.abs(t.amount)))).join("")}
+    ${!ev.length&&!txns.length?emptyState("calendar","Nothing on this day","No bills, renewals, paydays or spending tracked here."):""}
+    </div>
+    ${agg.length?`<p class="sub" style="margin-top:12px">Includes part of: ${agg.map(t=>`${esc(t.name)} (${money(t.amount)})`).join(", ")} — tracked as a period total, not daily.</p>`:""}
+    <div class="flex" style="margin-top:16px"><button class="btn" onclick="closeModal();editTxn(null,'${iso}')">${icon("plus")}Add spending this day</button></div>`);
+}
+
+/* ===== Categories, budgets, rules ===== */
+const BUCKETS={essentials:"Essentials",fun:"Fun",savings:"Savings"};
+function defaultCategories(){return[
+  {id:uid(),name:"Food & drink",bucket:"fun",limit:700},
+  {id:uid(),name:"Groceries",bucket:"essentials",limit:600},
+  {id:uid(),name:"Transport",bucket:"essentials",limit:250},
+  {id:uid(),name:"Shopping",bucket:"fun",limit:300},
+  {id:uid(),name:"Entertainment",bucket:"fun",limit:200},
+  {id:uid(),name:"Health",bucket:"essentials",limit:200},
+  {id:uid(),name:"Auto",bucket:"essentials",limit:null},
+  {id:uid(),name:"Utilities",bucket:"essentials",limit:null},
+  {id:uid(),name:"Subscriptions",bucket:"fun",limit:null},
+  {id:uid(),name:"Other",bucket:"fun",limit:null},
+  {id:uid(),name:"Uncategorized",bucket:"fun",limit:null}
+]}
+const catDef=name=>(state.categories||[]).find(c=>c.name===name);
+function budgetsHtml(cursor){
+  const cats=categoryTotals(cursor),map=Object.fromEntries(cats);
+  const isCur=cursor.getFullYear()===TODAY.getFullYear()&&cursor.getMonth()===TODAY.getMonth();
+  const dim=new Date(cursor.getFullYear(),cursor.getMonth()+1,0).getDate();
+  const pacePct=isCur?TODAY.getDate()/dim:1;
+  const rows=(state.categories||[]).filter(c=>c.limit||map[c.name])
+    .sort((a,b)=>(map[b.name]||0)-(map[a.name]||0));
+  const bucketTotals={essentials:0,fun:0,savings:0};
+  cats.forEach(([n,v])=>{const b=catDef(n)?.bucket||"fun";bucketTotals[b]+=v});
+  const planned={essentials:incomeMonthly()*state.budget.essentials/100,
+    fun:incomeMonthly()*state.budget.fun/100,
+    savings:incomeMonthly()*(state.budget.investing+state.budget.emergency)/100};
+  return `<div class="bucket-chips">${["essentials","fun"].map(b=>`
+    <button type="button" class="bucket-chip" onclick="chartTip('${BUCKETS[b]}: ${money0(bucketTotals[b])} of ${money0(planned[b])} planned (${state.budget[b]}% rule)')">
+      <span>${BUCKETS[b]}</span><strong>${money0(bucketTotals[b])}</strong><small>of ${money0(planned[b])}</small>
+      <span class="bar"><i style="--c:${b==="fun"?"#d9a441":"#c4704f"};--w:${Math.min(planned[b]?bucketTotals[b]/planned[b]*100:0,100)}%"></i></span>
+    </button>`).join("")}</div>
+  ${rows.map(c=>{
+    const spent=map[c.name]||0,lim=c.limit;
+    const pct=lim?spent/lim:0,over=lim&&spent>lim,hot=lim&&!over&&pct>pacePct+.15;
+    return `<button type="button" class="budget-row budget-btn" onclick="editCategory('${esc(c.name)}')" aria-label="Edit ${esc(c.name)} budget">
+      <span class="budget-head"><strong>${esc(c.name)} <small class="bucket-tag">${BUCKETS[c.bucket]||c.bucket}</small></strong>
+      <span>${money0(spent)}${lim?` / ${money0(lim)}`:""}</span></span>
+      <span class="bar pace-bar"><i style="--c:${over?"var(--neg)":hot?"#d9a441":"#7d8560"};--w:${lim?Math.min(pct*100,100):0}%"></i>
+      ${isCur&&lim?`<em class="pace-mark" style="left:${pacePct*100}%" title="Month pace"></em>`:""}</span>
+      ${lim?`<small class="budget-note ${over?"neg":""}">${over?`${money0(spent-lim)} over`:`${money0(lim-spent)} left`}${isCur?` · day ${TODAY.getDate()} of ${dim}`:""}</small>`
+        :`<small class="budget-note">No limit — tap to set one</small>`}
+    </button>`}).join("")||emptyState("chart","No budgets yet","Set a limit on a category to track pace.")}
+  <details class="rules-box"><summary>Auto-categorize rules (${(state.rules||[]).length})</summary>
+    <p class="sub">If a transaction name contains the text, file it under that category. Applies to imports and existing transactions.</p>
+    <div class="list">${(state.rules||[]).map(r=>`<div class="row"><div class="row-main">
+      <strong>“${esc(r.match)}”</strong><span>→ ${esc(r.category)}</span></div>
+      <button class="icon-btn plain" aria-label="Delete rule" onclick="deleteRule('${r.id}')">${icon("trash")}</button></div>`).join("")
+      ||'<p class="sub">No rules yet — try DOORDASH → Food &amp; drink.</p>'}</div>
+    <form class="form" id="ruleForm" style="margin-top:10px">
+      <div class="field"><label for="ruleMatch">Name contains</label><input class="input" id="ruleMatch" required placeholder="DOORDASH"></div>
+      <div class="field"><label for="ruleCat">Category</label><select class="input" id="ruleCat">
+        ${(state.categories||[]).map(c=>`<option>${esc(c.name)}</option>`).join("")}</select></div>
+      <div class="field full"><button class="btn small primary" type="submit">Add rule &amp; apply</button></div>
+    </form></details>`;
+}
+function wireRuleForm(){
+  const f=$("#ruleForm");if(!f)return;
+  f.onsubmit=e=>{e.preventDefault();
+    const match=$("#ruleMatch").value.trim(),category=$("#ruleCat").value;
+    if(!match)return;
+    state.rules=state.rules||[];state.rules.push({id:uid(),match,category});
+    const n=applyRules();save();renderSpending();
+    toast(`Rule added — ${n} transaction${n===1?"":"s"} refiled`)};
+}
+function applyRules(){
+  let n=0;
+  state.txns.forEach(t=>{
+    if(t.transfer)return;
+    const r=(state.rules||[]).find(r=>t.name.toLowerCase().includes(r.match.toLowerCase()));
+    if(r&&t.category!==r.category){t.category=r.category;n++}
+  });
+  return n;
+}
+function deleteRule(id){state.rules=(state.rules||[]).filter(r=>r.id!==id);save();renderSpending();toast("Rule deleted")}
+function editCategory(name){
+  let c=catDef(name);
+  if(!c){c={id:uid(),name,bucket:"fun",limit:null};state.categories.push(c)}
+  openModal(name+" budget",`<form class="form" id="catForm">
+    <div class="field"><label for="catLimit">Monthly limit ($)</label>
+      <input class="input" id="catLimit" type="number" min="0" step="1" inputmode="numeric" value="${c.limit??""}" placeholder="No limit"></div>
+    <div class="field"><label for="catBucket">Counts toward</label><select class="input" id="catBucket">
+      ${Object.entries(BUCKETS).map(([v,l])=>`<option value="${v}" ${c.bucket===v?"selected":""}>${l}</option>`).join("")}</select></div>
+    <p class="sub field full">Bucket maps to your paycheck rule: Essentials ${state.budget.essentials}% · Fun ${state.budget.fun}% · Savings ${state.budget.investing+state.budget.emergency}%.</p>
+    <div class="field full"><button class="btn primary" type="submit">Save budget</button></div></form>`);
+  $("#catForm").onsubmit=e=>{e.preventDefault();
+    const v=$("#catLimit").value;c.limit=v===""?null:+v;c.bucket=$("#catBucket").value;
+    save();closeModal();renderSpending();toast(name+" budget saved")};
+}
+
+/* ===== Needs-categorization queue ===== */
+function queueHtml(){
+  const q=state.txns.filter(t=>t.category==="Uncategorized"&&!t.transfer)
+    .sort((a,b)=>b.date.localeCompare(a.date));
+  if(!q.length)return"";
+  return `<div class="card queue-card mb"><div class="card-head"><h2>Needs a category</h2>
+    <span class="pill amber">${q.length}</span></div>
+    <p class="sub">Imported transactions Booper couldn't file. Pick a category — add a rule below and it sticks next import.</p>
+    <div class="list">${q.slice(0,12).map(t=>`<div class="row">
+      <div class="row-main"><strong>${esc(t.name)}</strong><span>${dfmt(t.date)} · ${money(t.amount)}</span></div>
+      <select class="input queue-select" aria-label="Category for ${esc(t.name)}" onchange="assignCategory('${t.id}',this.value)">
+        <option value="">Pick…</option>
+        ${(state.categories||[]).filter(c=>c.name!=="Uncategorized").map(c=>`<option>${esc(c.name)}</option>`).join("")}
+      </select></div>`).join("")}</div>
+    ${q.length>12?`<p class="sub">…and ${q.length-12} more in Transactions below.</p>`:""}</div>`;
+}
+function assignCategory(id,cat){
+  if(!cat)return;
+  const t=state.txns.find(x=>x.id===id);if(!t)return;
+  t.category=cat;save();renderSpending();toast(`Filed under ${cat}`);
+}
+
+/* ===== CSV import (the static Plaid stand-in) ===== */
+function parseCSV(text){
+  const rows=[];let row=[],cell="",quoted=false;
+  for(let i=0;i<text.length;i++){
+    const ch=text[i];
+    if(quoted){
+      if(ch==='"'){if(text[i+1]==='"'){cell+='"';i++}else quoted=false}
+      else cell+=ch;
+    }else if(ch==='"')quoted=true;
+    else if(ch===","){row.push(cell);cell=""}
+    else if(ch==="\n"||ch==="\r"){
+      if(ch==="\r"&&text[i+1]==="\n")i++;
+      row.push(cell);cell="";
+      if(row.some(c=>c.trim()!==""))rows.push(row);
+      row=[];
+    }else cell+=ch;
+  }
+  row.push(cell);if(row.some(c=>c.trim()!==""))rows.push(row);
+  return rows;
+}
+const normMerchant=s=>String(s).toUpperCase().replace(/[*#].*$/,"").replace(/\d+/g," ")
+  .replace(/[^A-Z ]/g," ").replace(/\s+/g," ").trim();
+function txnHash(date,amount,name){
+  const s=`${date}|${amount.toFixed(2)}|${normMerchant(name)}`;let h=0;
+  for(let i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))|0;
+  return "h"+(h>>>0).toString(36);
+}
+const CSV_CAT_MAP={"food & drink":"Food & drink","food and drink":"Food & drink","groceries":"Groceries",
+  "gas":"Transport","gas/automotive":"Transport","travel":"Transport","entertainment":"Entertainment",
+  "shopping":"Shopping","merchandise":"Shopping","health & wellness":"Health","healthcare":"Health",
+  "bills & utilities":"Utilities","utilities":"Utilities","automotive":"Auto","other services":"Subscriptions",
+  "professional services":"Other","personal":"Other","education":"Other","gifts & donations":"Other"};
+const MERCHANT_HINTS=[["DOORDASH","Food & drink"],["UBER EATS","Food & drink"],["GRUBHUB","Food & drink"],
+  ["KROGER","Groceries"],["WALMART","Groceries"],["TARGET","Shopping"],["AMAZON","Shopping"],
+  ["SHELL","Transport"],["CHEVRON","Transport"],["UBER","Transport"],["LYFT","Transport"],
+  ["NETFLIX","Entertainment"],["SPOTIFY","Subscriptions"],["CLAUDE","Subscriptions"],["ANTHROPIC","Subscriptions"],
+  ["APPLE.COM","Subscriptions"],["SPLICE","Subscriptions"],["ROCKET MONEY","Subscriptions"]];
+function categorizeTxn(name,csvCat){
+  const r=(state.rules||[]).find(r=>name.toLowerCase().includes(r.match.toLowerCase()));
+  if(r)return r.category;
+  const hint=MERCHANT_HINTS.find(([k])=>name.toUpperCase().includes(k));
+  if(hint)return hint[1];
+  if(csvCat&&CSV_CAT_MAP[csvCat.toLowerCase()])return CSV_CAT_MAP[csvCat.toLowerCase()];
+  return "Uncategorized";
+}
+function parseTxnCSV(text){
+  const rows=parseCSV(text);
+  if(rows.length<2)throw new Error("empty");
+  const head=rows[0].map(h=>h.trim().toLowerCase());
+  const col=(...names)=>{for(const n of names){const i=head.indexOf(n);if(i>=0)return i}return -1};
+  const iDate=col("transaction date","date","posted date","post date");
+  const iDesc=col("description","merchant","name","payee");
+  const iCat=col("category");
+  const iDebit=col("debit"),iCredit=col("credit"),iAmt=col("amount");
+  if(iDate<0||iDesc<0||(iAmt<0&&iDebit<0))throw new Error("headers");
+  const bank=iDebit>=0?"Capital One":head.includes("memo")||head.includes("type")?"Chase":"Generic CSV";
+  const parseDate=s=>{
+    s=String(s).trim();
+    let m=s.match(/^(\d{4})-(\d{2})-(\d{2})/);if(m)return`${m[1]}-${m[2]}-${m[3]}`;
+    m=s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+    if(m)return`${m[3]}-${m[1].padStart(2,"0")}-${m[2].padStart(2,"0")}`;
+    const d=new Date(s);return isNaN(d)?null:diso(d);
+  };
+  const num=s=>{const v=parseFloat(String(s||"").replace(/[$,()]/g,""));return isNaN(v)?0:v};
+  const out=[];
+  rows.slice(1).forEach(r=>{
+    const date=parseDate(r[iDate]),name=String(r[iDesc]||"").trim();
+    if(!date||!name)return;
+    let amount; /* positive = money spent, negative = refund/credit */
+    if(iDebit>=0){amount=num(r[iDebit])-num(r[iCredit])}
+    else{amount=-num(r[iAmt])} /* Chase: purchases negative, payments positive */
+    if(amount===0)return;
+    const transfer=/autopay|payment thank you|online payment|card payment|transfer/i.test(name)&&amount<0;
+    out.push({id:uid(),name,date,amount:Math.round(amount*100)/100,
+      category:transfer?"Transfer":categorizeTxn(name,iCat>=0?r[iCat]:""),
+      transfer:transfer||undefined,raw:name,hash:txnHash(date,amount,name),imported:true});
+  });
+  return{bank,txns:out};
+}
+function importCSV(input){
+  const file=input.files&&input.files[0];input.value="";
+  if(!file)return;
+  file.text().then(text=>{
+    let parsed;
+    try{parsed=parseTxnCSV(text)}catch(e){
+      toast("Couldn't read that CSV — expected Capital One/Chase export columns (date, description, amount).");return}
+    const existing=new Set(state.txns.map(t=>t.hash||txnHash(t.date,t.amount,t.name)));
+    const fresh=parsed.txns.filter(t=>!existing.has(t.hash));
+    const dupes=parsed.txns.length-fresh.length;
+    const uncat=fresh.filter(t=>t.category==="Uncategorized").length;
+    const transfers=fresh.filter(t=>t.transfer).length;
+    window.__pendingCSV=fresh;
+    openModal(`Import ${parsed.bank} CSV?`,`
+      <div class="day-summary">
+        <div><span>New</span><strong>${fresh.length}</strong></div>
+        <div><span>Duplicates skipped</span><strong>${dupes}</strong></div>
+        <div><span>Need category</span><strong>${uncat}</strong></div>
+      </div>
+      <p class="sub">${transfers?`${transfers} card-payment row${transfers===1?"":"s"} marked as transfer (not counted as spending). `:""}
+      Refunds net against their category. Nothing is uploaded — parsing happens on this device.</p>
+      <div class="list csv-preview">${fresh.slice(0,8).map(t=>`<div class="row">
+        <div class="row-main"><strong>${esc(t.name)}</strong><span>${dfmt(t.date)} · ${esc(t.category)}</span></div>
+        <div class="row-amt"><strong>${t.amount<0?"+":"−"}${moneyHTML(Math.abs(t.amount))}</strong></div></div>`).join("")
+        ||emptyState("receipt","Nothing new","Every row is already in Booper.")}</div>
+      ${fresh.length>8?`<p class="sub">…and ${fresh.length-8} more.</p>`:""}
+      <div class="flex" style="margin-top:16px">
+        <button class="btn primary" ${fresh.length?"":"disabled"} onclick="confirmCSVImport()">Import ${fresh.length} transaction${fresh.length===1?"":"s"}</button>
+        <button class="btn" onclick="window.__pendingCSV=null;closeModal()">Cancel</button>
+      </div>`);
+  }).catch(()=>toast("Couldn't read that file."));
+}
+function confirmCSVImport(){
+  const fresh=window.__pendingCSV||[];window.__pendingCSV=null;
+  state.txns.push(...fresh);save();closeModal();
+  if(view!=="spending")go("spending");else renderSpending();
+  const uncat=fresh.filter(t=>t.category==="Uncategorized").length;
+  toast(`Imported ${fresh.length} transactions${uncat?` — ${uncat} need a category`:""}`);
+}
+
+/* ===== Recurring + price-change detection ===== */
+function detectRecurring(){
+  const groups={};
+  state.txns.filter(t=>!t.transfer&&!t.periodStart&&t.amount>0).forEach(t=>{
+    const key=normMerchant(t.name);if(!key)return;
+    (groups[key]=groups[key]||[]).push(t);
+  });
+  const known=[...state.subs,...state.bills].map(x=>normMerchant(x.name));
+  const out=[];
+  Object.entries(groups).forEach(([key,list])=>{
+    if(list.length<2)return;
+    if((state.dismissed||[]).includes(key))return;
+    const keyTokens=new Set(key.split(" ").filter(t=>t.length>=4));
+    if(known.some(k=>k&&(key.includes(k)||k.includes(key)
+      ||k.split(" ").some(t=>t.length>=4&&keyTokens.has(t)))))return;
+    const sorted=[...list].sort((a,b)=>a.date.localeCompare(b.date));
+    const gaps=[];
+    for(let i=1;i<sorted.length;i++)gaps.push(Math.round((dparse(sorted[i].date)-dparse(sorted[i-1].date))/864e5));
+    gaps.sort((a,b)=>a-b);
+    const med=gaps[Math.floor(gaps.length/2)];
+    const cycle=med>=25&&med<=35?"monthly":med>=5&&med<=9?"weekly":med>=330&&med<=400?"yearly":null;
+    if(!cycle)return;
+    const last=sorted[sorted.length-1],prev=sorted[sorted.length-2];
+    const priceChange=prev&&Math.abs(last.amount-prev.amount)/prev.amount>.02
+      ?{from:prev.amount,to:last.amount}:null;
+    const step=cycle==="weekly"?7:cycle==="yearly"?365:30;
+    let next=addDays(dparse(last.date),step);
+    while(next<TODAY)next=addDays(next,step);
+    out.push({key,name:last.name.replace(/\s+/g," ").trim(),amount:last.amount,cycle,
+      count:sorted.length,lastDate:last.date,next:diso(next),priceChange,
+      category:last.category!=="Uncategorized"?last.category:"Subscriptions"});
+  });
+  return out.sort((a,b)=>b.amount-a.amount);
+}
+function suggestionsHtml(){
+  const sug=detectRecurring();
+  if(!sug.length)return"";
+  return `<div class="card suggest-card mb"><div class="card-head"><h2>Found ${sug.length} possible subscription${sug.length===1?"":"s"}</h2></div>
+    <p class="sub">Charged on a regular cycle in your transactions, but not tracked yet.</p>
+    <div class="list">${sug.map(s=>`<div class="row">
+      <span class="avatar" style="--c:${colorFor(s.name)}">${initials(s.name)}</span>
+      <div class="row-main"><strong>${esc(s.name)}</strong>
+      <span>${s.cycle} · seen ${s.count}× · last ${dfmt(s.lastDate)}${s.priceChange?` · <b class="warn">price ${money(s.priceChange.from)} → ${money(s.priceChange.to)}</b>`:""}</span></div>
+      <div class="row-amt"><strong>${moneyHTML(s.amount)}</strong><span>/${s.cycle==="monthly"?"mo":s.cycle==="weekly"?"wk":"yr"}</span></div>
+      <button class="btn small primary" onclick="confirmSuggestion('${esc(s.key)}')">Track</button>
+      <button class="btn small ghost" onclick="dismissSuggestion('${esc(s.key)}')">Not recurring</button>
+    </div>`).join("")}</div></div>`;
+}
+function confirmSuggestion(key){
+  const s=detectRecurring().find(x=>x.key===key);if(!s)return;
+  state.subs.push({id:uid(),name:s.name,amount:s.amount,cycle:s.cycle,next:s.next,
+    category:s.category,status:"active",note:"Detected from imported transactions",
+    anchorDay:dparse(s.next).getDate(),lastCharged:s.lastDate,
+    priceHistory:s.priceChange?[{date:s.lastDate,amount:s.priceChange.from},{date:s.lastDate,amount:s.priceChange.to}]:undefined});
+  save();updateBadges();renderSubs();toast(`Tracking ${s.name} — ${money(s.amount)}/${s.cycle==="monthly"?"mo":s.cycle}`);
+}
+function dismissSuggestion(key){
+  state.dismissed=state.dismissed||[];state.dismissed.push(key);
+  save();renderSubs();toast("Dismissed — won't suggest that again");
+}
+
+/* ===== Sinking-fund goals ===== */
+function paychecksUntil(iso){
+  const{next}=payCycle();let n=0,d=new Date(next);
+  while(d<=dparse(iso)&&n<200){n++;d=addDays(d,14)}
+  return Math.max(n,1);
+}
+function goalSuggestions(){
+  const have=new Set((state.goals||[]).map(g=>g.name.toLowerCase()));
+  const out=[];
+  state.bills.filter(b=>b.cycle==="yearly").forEach(b=>{
+    const name=b.name.replace(/ annual fee/i,"")+" fee fund";
+    if(!have.has(name.toLowerCase()))
+      out.push({name,target:b.amount,due:nextOccurrence(b),saved:0,linkedBillId:b.id});
+  });
+  const edc=state.bills.find(b=>/EDC/i.test(b.name));
+  if(edc&&!have.has("edc remainder"))
+    out.push({name:"EDC remainder",target:437.73,due:"2027-02-19",saved:0,linkedBillId:edc.id});
+  return out;
+}
+function goalsHtml(){
+  const goals=state.goals||[],sug=goalSuggestions();
+  return `<div class="card mt"><div class="card-head"><div><h2>Goals</h2>
+    <p class="sub">Sinking funds — set a little aside each paycheck so annual fees never surprise you.</p></div>
+    <button class="btn small primary right" onclick="editGoal()">${icon("plus")}Add goal</button></div>
+    ${goals.length?`<div class="goal-grid">${goals.map(g=>{
+      const pct=g.target?g.saved/g.target:0,left=Math.max(g.target-g.saved,0);
+      const per=left/paychecksUntil(g.due);
+      return `<div class="goal-card">${ring(pct,colorFor(g.name))}
+        <div class="goal-main"><strong>${esc(g.name)}</strong>
+        <span>${money0(g.saved)} of ${money0(g.target)} · due ${dfmt(g.due)}</span>
+        <span class="${left?"":"pos"}">${left?`${money(per)} / paycheck`:"Funded ✓"}</span>
+        <span class="flex" style="margin-top:8px">
+          <button class="btn small" onclick="contributeGoal('${g.id}')">Add money</button>
+          <button class="btn small ghost" onclick="editGoal('${g.id}')">Edit</button>
+        </span></div></div>`}).join("")}</div>`
+      :emptyState("party","No goals yet","Start with an annual fee below — small per-paycheck amounts add up.")}
+    ${sug.length?`<h3 class="detail-h">Suggested from your bills</h3><div class="list">
+      ${sug.map((s,i)=>`<div class="row"><div class="row-main"><strong>${esc(s.name)}</strong>
+        <span>${money0(s.target)} by ${dfmtY(s.due)} · ${money(s.target/paychecksUntil(s.due))}/paycheck</span></div>
+        <button class="btn small primary" onclick="addSuggestedGoal(${i})">Start</button></div>`).join("")}</div>`:""}
+  </div>`;
+}
+function addSuggestedGoal(i){
+  const s=goalSuggestions()[i];if(!s)return;
+  state.goals=state.goals||[];state.goals.push({id:uid(),...s,contributions:[]});
+  save();renderInsights();toast(`${s.name} started — ${money(s.target/paychecksUntil(s.due))}/paycheck`);
+}
+function editGoal(id){
+  const g=id?(state.goals||[]).find(x=>x.id===id):{name:"",target:"",due:diso(addDays(TODAY,90)),saved:0};
+  openModal(id?"Edit goal":"Add goal",`<form class="form" id="goalForm">
+    <div class="field full"><label for="gName">Name</label><input class="input" id="gName" required value="${esc(g.name)}" placeholder="e.g. Japan trip"></div>
+    <div class="field"><label for="gTarget">Target ($)</label><input class="input" id="gTarget" type="number" min="0" step="0.01" inputmode="decimal" required value="${g.target}"></div>
+    <div class="field"><label for="gDue">Due date</label><input class="input" id="gDue" type="date" required value="${g.due}"></div>
+    <div class="field"><label for="gSaved">Saved so far ($)</label><input class="input" id="gSaved" type="number" min="0" step="0.01" inputmode="decimal" value="${g.saved||0}"></div>
+    <div class="field full flex"><button class="btn primary" type="submit">${id?"Save":"Add goal"}</button>
+    ${id?`<button class="btn danger" type="button" onclick="deleteGoal('${id}')">${icon("trash")}Delete</button>`:""}</div></form>`);
+  $("#goalForm").onsubmit=e=>{e.preventDefault();
+    const data={name:$("#gName").value,target:+$("#gTarget").value,due:$("#gDue").value,saved:+$("#gSaved").value||0};
+    if(id)Object.assign(g,data);
+    else{state.goals=state.goals||[];state.goals.push({id:uid(),...data,contributions:[]})}
+    save();closeModal();renderInsights();toast("Goal saved")};
+}
+function contributeGoal(id){
+  const g=(state.goals||[]).find(x=>x.id===id);if(!g)return;
+  const suggested=Math.max(g.target-g.saved,0)/paychecksUntil(g.due);
+  openModal("Add to "+g.name,`<form class="form" id="contribForm">
+    <div class="field full"><label for="cAmt">Amount ($)</label>
+    <input class="input" id="cAmt" type="number" min="0" step="0.01" inputmode="decimal" value="${suggested.toFixed(2)}">
+    <p class="sub">Suggested per-paycheck amount: ${money(suggested)}. This records money you moved yourself — Booper can't transfer.</p></div>
+    <div class="field full"><button class="btn primary" type="submit">Record contribution</button></div></form>`);
+  $("#contribForm").onsubmit=e=>{e.preventDefault();
+    const amt=+$("#cAmt").value||0;
+    g.saved+=amt;g.contributions=g.contributions||[];
+    g.contributions.push({date:diso(TODAY),amount:amt});
+    save();closeModal();renderInsights();
+    toast(g.saved>=g.target?`${g.name} fully funded ✓`:`${money(amt)} added to ${g.name}`)};
+}
+function deleteGoal(id){
+  const i=state.goals.findIndex(g=>g.id===id),[gone]=state.goals.splice(i,1);
+  save();closeModal();renderInsights();
+  toast(`${gone.name} deleted`,()=>{state.goals.splice(i,0,gone);save();renderInsights()});
+}
+
+/* ===== Net worth (manual accounts + snapshots) ===== */
+function nwTotals(){
+  const assets=(state.accounts||[]).filter(a=>a.type==="asset").reduce((s,a)=>s+a.balance,0);
+  const debts=(state.accounts||[]).filter(a=>a.type==="debt").reduce((s,a)=>s+a.balance,0);
+  return{assets,debts,net:assets-debts};
+}
+function netWorthHtml(){
+  const{assets,debts,net}=nwTotals();
+  const snaps=[...(state.snapshots||[])].sort((a,b)=>a.date.localeCompare(b.date));
+  const max=Math.max(assets,debts,1);
+  return `<div class="card mt"><div class="card-head"><div><h2>Net worth</h2>
+    <p class="sub">Manual balances — update monthly, save a snapshot, watch the line.</p></div>
+    <span class="flex right"><button class="btn small" onclick="snapshotNW()">Save snapshot</button>
+    <button class="btn small primary" onclick="editAccount()">${icon("plus")}Account</button></span></div>
+    ${(state.accounts||[]).length?`
+    <div class="nw-hero"><span>Net worth</span><strong class="${net<0?"neg":""}">${net<0?"−":""}${moneyHTML(Math.abs(net))}</strong></div>
+    <div class="nw-bars">
+      <div class="budget-row"><div class="budget-head"><strong>Assets</strong><span>${money0(assets)}</span></div>
+        <div class="bar"><i style="--c:#7d8560;--w:${assets/max*100}%"></i></div></div>
+      <div class="budget-row"><div class="budget-head"><strong>Debts</strong><span>${money0(debts)}</span></div>
+        <div class="bar"><i style="--c:#c4704f;--w:${debts/max*100}%"></i></div></div>
+    </div>
+    ${lineChart(snaps.map(s=>({label:dfmt(s.date),value:s.net})))}
+    <div class="list">${(state.accounts||[]).map(a=>`
+      <button type="button" class="row row-btn" onclick="editAccount('${a.id}')" aria-label="Edit ${esc(a.name)}">
+        <span class="avatar" style="--c:${a.type==="asset"?"#7d8560":"#c4704f"}">${initials(a.name)}</span>
+        <span class="row-main"><strong>${esc(a.name)}</strong><span>${a.type==="asset"?"Asset":"Debt"}${a.asOf?` · as of ${dfmt(a.asOf)}`:""}</span></span>
+        <span class="row-amt"><strong class="${a.type==="debt"?"neg":""}">${a.type==="debt"?"−":""}${moneyHTML(a.balance)}</strong></span>
+        <span class="row-chev">${icon("chevR")}</span></button>`).join("")}</div>`
+    :emptyState("wallet","No accounts yet","Add checking, savings, investments and debts — balances only, no account numbers, no bank login.")}
+  </div>`;
+}
+function editAccount(id){
+  const a=id?(state.accounts||[]).find(x=>x.id===id):{name:"",type:"asset",balance:""};
+  openModal(id?"Edit account":"Add account",`<form class="form" id="acctForm">
+    <div class="field full"><label for="aName">Name</label><input class="input" id="aName" required value="${esc(a.name)}" placeholder="e.g. Marcus savings"></div>
+    <div class="field"><label for="aType">Type</label><select class="input" id="aType">
+      <option value="asset" ${a.type==="asset"?"selected":""}>Asset (you own)</option>
+      <option value="debt" ${a.type==="debt"?"selected":""}>Debt (you owe)</option></select></div>
+    <div class="field"><label for="aBal">Balance ($)</label><input class="input" id="aBal" type="number" min="0" step="0.01" inputmode="decimal" required value="${a.balance}"></div>
+    <div class="field full flex"><button class="btn primary" type="submit">${id?"Save":"Add account"}</button>
+    ${id?`<button class="btn danger" type="button" onclick="deleteAccount('${id}')">${icon("trash")}Delete</button>`:""}</div></form>`);
+  $("#acctForm").onsubmit=e=>{e.preventDefault();
+    const data={name:$("#aName").value,type:$("#aType").value,balance:+$("#aBal").value||0,asOf:diso(TODAY)};
+    if(id)Object.assign(a,data);
+    else{state.accounts=state.accounts||[];state.accounts.push({id:uid(),...data})}
+    save();closeModal();renderInsights();toast("Account saved")};
+}
+function deleteAccount(id){
+  const i=state.accounts.findIndex(a=>a.id===id),[gone]=state.accounts.splice(i,1);
+  save();closeModal();renderInsights();
+  toast(`${gone.name} deleted`,()=>{state.accounts.splice(i,0,gone);save();renderInsights()});
+}
+function snapshotNW(){
+  if(!(state.accounts||[]).length){toast("Add an account first");return}
+  const{assets,debts,net}=nwTotals();
+  state.snapshots=state.snapshots||[];
+  const today=diso(TODAY),existing=state.snapshots.find(s=>s.date===today);
+  if(existing)Object.assign(existing,{assets,debts,net});
+  else state.snapshots.push({id:uid(),date:today,assets,debts,net});
+  save();renderInsights();toast(`Snapshot saved — net worth ${money0(net)}`);
+}
+
 /* ---------- Shell ---------- */
 const TITLES={dashboard:"Dashboard",subs:"Subscriptions",bills:"Bills",spending:"Spending",insights:"Insights",settings:"Settings"};
 const RENDER={dashboard:renderDashboard,subs:renderSubs,bills:renderBills,spending:renderSpending,insights:renderInsights,settings:renderSettings};
@@ -1183,7 +1793,8 @@ $("#settingsBtn").onclick=()=>go("settings");
 $("#quickAdd").onclick=()=>openModal("Add something",`<div class="quick-add">
   <button onclick="closeModal();editItem('sub')"><span class="qa-icon">${icon("refresh")}</span><span>Subscription<small>Recurring service you pay for</small></span><span class="chev">${icon("chevR")}</span></button>
   <button onclick="closeModal();editItem('bill')"><span class="qa-icon">${icon("calendar")}</span><span>Bill<small>Rent, utilities, loans, fees</small></span><span class="chev">${icon("chevR")}</span></button>
-  <button onclick="closeModal();editTxn()"><span class="qa-icon">${icon("receipt")}</span><span>Transaction<small>One-off spending this month</small></span><span class="chev">${icon("chevR")}</span></button></div>`);
+  <button onclick="closeModal();editTxn()"><span class="qa-icon">${icon("receipt")}</span><span>Transaction<small>One-off spending this month</small></span><span class="chev">${icon("chevR")}</span></button>
+  <button onclick="closeModal();go('spending');setTimeout(()=>document.getElementById('csvFile')?.click(),60)"><span class="qa-icon">${icon("upload")}</span><span>Import bank CSV<small>Capital One / Chase export — auto-categorized</small></span><span class="chev">${icon("chevR")}</span></button></div>`);
 $("#sidePayday").textContent=dfmt(diso(payCycle().next));
 $("#sidePaydaySub").innerHTML=`${esc(state.income.label)}<br>${money(state.income.amount)} ${state.income.frequency}`;
 applyTheme();render();
