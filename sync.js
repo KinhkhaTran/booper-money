@@ -16,8 +16,8 @@
  * Conflict rule: last-write-wins by state.meta.lastEditAt; the overwritten
  * local state is kept in localStorage "booperMoneyBackup" before adopting.
  */
-const SUPABASE_URL = "https://YOUR-PROJECT-REF.supabase.co"; // <-- paste project URL
-const SUPABASE_ANON_KEY = "YOUR-ANON-PUBLIC-KEY";            // <-- paste anon public key
+const SUPABASE_URL = "https://vfdatcuzqijyxuzfnwou.supabase.co"; // <-- paste project URL
+const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZmZGF0Y3V6cWlqeXh1emZud291Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODY2NzU4MDcsImV4cCI6MjA5MjI1MTgwN30.qQlFZkR9x5v9sZy6PzPpQ7yQhF9Nw2Z0pBvRjDk2u5A";            // <-- paste anon public key
 
 window.BooperSync = (() => {
   /* Config override (localStorage "booperSyncConfig" {url, anon}) exists so
