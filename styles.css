@@ -613,3 +613,111 @@ html[data-theme="light"] .toast-undo{color:#3dd68c}
   .sub-title .pill{display:none} /* flag pill lives in detail sheet on mobile */
   .sub-amt strong{font-size:14px}
 }
+
+/* ---------- Gap-analysis pass: safe-to-spend, lifecycle, critique fixes ---------- */
+/* One label tier, sentence case — no all-caps eyebrows */
+.eyebrow,.hero-label,.kpi .label,.side-label{
+  text-transform:none;letter-spacing:0;font-size:12.5px;font-weight:600;color:var(--text-2);
+}
+.side-label{display:block}
+.topbar{padding-top:16px;padding-bottom:12px}
+.topbar h1{font-size:22px;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.avatar-btn{display:grid}
+@media(min-width:821px){.avatar-btn{display:none}}
+#modalTitle:focus{outline:none}
+.btn:disabled{opacity:.45;cursor:not-allowed;transform:none}
+
+/* Compact safe-to-spend hero (button card, ~half the old height) */
+button.card.hero{width:100%;text-align:left;font:inherit;color:inherit;cursor:pointer;display:block;padding:18px 20px}
+button.card.hero:hover{background:var(--card-hover)}
+.hero-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.hero-big{display:block;font-size:clamp(34px,4.5vw,42px);margin:6px 0 2px}
+.hero-sub{display:block;color:var(--text-2);font-size:13px;line-height:1.5}
+.hero-bar{display:block;height:5px;border-radius:999px;background:var(--inset);border:1px solid var(--border);overflow:hidden;margin-top:14px}
+.hero-bar i{display:block;height:100%;width:var(--w,0);background:var(--accent);border-radius:999px;animation:barGrow .8s var(--ease) both}
+.hero-bar i.neg-fill{background:var(--neg)}
+.hero-cta{width:100%;margin-top:12px;min-height:46px}
+
+/* Coming up: slim rows, day group headers, hairline inset dividers */
+.coming-list{display:grid;grid-template-columns:minmax(0,1fr)}
+.day-head{display:flex;justify-content:space-between;gap:10px;padding:12px 2px 4px;
+  font-size:12.5px;font-weight:650;color:var(--text-2)}
+.day-head span{color:var(--text-3);font-weight:550}
+.coming-row{display:flex;align-items:center;gap:10px;padding:9px 2px;position:relative}
+.coming-row::after{content:"";position:absolute;left:42px;right:0;bottom:0;height:1px;background:var(--border)}
+.coming-row:last-of-type::after{display:none}
+.avatar.sm{width:32px;height:32px;border-radius:9px;font-size:12px}
+.coming-main{flex:1;min-width:0}
+.coming-main strong{display:block;font-size:13.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.coming-amt{font-size:13.5px;font-weight:650;font-variant-numeric:tabular-nums;white-space:nowrap}
+.coming-amt small{color:var(--text-3);font-weight:550;font-size:11.5px}
+.see-all{justify-self:start;padding:10px 2px 2px;color:var(--info);font-size:13px;font-weight:600}
+.see-all:hover{text-decoration:underline}
+
+/* Needs action / cancelling */
+.needs-action{margin:10px 0 4px;border:1px solid color-mix(in srgb,var(--warn) 35%,transparent);
+  background:var(--warn-soft);border-radius:var(--r-md);padding:10px 12px}
+.needs-head{display:flex;align-items:center;gap:7px;font-size:12.5px;font-weight:700;color:var(--warn);margin-bottom:4px}
+.needs-head .ic svg{width:15px;height:15px}
+.cancelling-card{border-color:color-mix(in srgb,var(--warn) 35%,transparent)}
+.cancelling-card .needs-head{margin-bottom:8px}
+.action-row{display:flex;align-items:center;gap:10px;width:100%;text-align:left;font:inherit;color:inherit;
+  padding:9px 2px;position:relative;border-radius:8px}
+.action-row::after{content:"";position:absolute;left:42px;right:0;bottom:0;height:1px;background:var(--border)}
+.action-row:last-child::after{display:none}
+.action-row:hover{background:color-mix(in srgb,var(--warn) 8%,transparent)}
+.action-sub{display:block;color:var(--text-2);font-size:12px;line-height:1.4;margin-top:1px}
+.action-row.missed .action-sub{color:var(--neg);font-weight:600}
+.backup-banner{margin:0 0 14px}
+
+/* Breakdown + import preview rows */
+.break-row{display:flex;justify-content:space-between;gap:14px;padding:9px 0;border-bottom:1px solid var(--border);font-size:13.5px}
+.break-row span{color:var(--text-2)}
+.break-row strong{font-variant-numeric:tabular-nums;white-space:nowrap}
+.break-row.indent{padding:6px 0 6px 16px;font-size:12.5px;border-bottom:0}
+.break-row.total{border-bottom:0;border-top:1px solid var(--border-strong);margin-top:4px;padding-top:12px;font-size:15px}
+.break-row.total span{color:var(--text);font-weight:650}
+
+/* Detail sheet lifecycle */
+.detail-headline{font-size:15px;font-weight:650;letter-spacing:-.01em;line-height:1.4;margin:2px 0 8px}
+.detail-headline.neg{color:var(--neg)}
+.detail-amt .yearly{font-weight:650;color:var(--text)}
+.detail-actions{margin-top:22px}
+.detail-primary{width:100%;min-height:48px;font-size:14.5px}
+.checklist{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:4px}
+.check-step{display:flex;gap:12px;padding:12px;border:1px solid var(--border);border-radius:var(--r-md);background:var(--inset)}
+.check-box{width:22px;height:22px;flex:none;border-radius:50%;border:1.5px solid var(--border-strong);
+  display:grid;place-items:center;color:var(--accent-ink);margin-top:1px}
+.check-box .ic svg{width:13px;height:13px}
+.check-step.done .check-box{background:var(--accent);border-color:transparent}
+.check-step.done .check-main>strong{color:var(--text-2)}
+.check-main{flex:1;min-width:0;display:grid;gap:7px;justify-items:start}
+.check-main>strong{font-size:13.5px;font-weight:650}
+.check-sub{color:var(--text-2);font-size:12.5px;line-height:1.55}
+.confirm-row{display:flex;gap:8px;width:100%;flex-wrap:wrap}
+.confirm-row .input{flex:1;min-width:160px;min-height:38px}
+.price-strip{display:flex;gap:18px;align-items:flex-end;margin-top:12px;padding:14px;
+  border:1px solid var(--border);border-radius:var(--r-md);background:var(--inset)}
+.price-pt{display:grid;justify-items:center;gap:4px;font-size:12px;color:var(--text-2)}
+.price-pt strong{color:var(--text);font-variant-numeric:tabular-nums}
+.price-bar{display:block;width:34px;border-radius:6px 6px 2px 2px;background:var(--info);opacity:.85}
+
+/* Spending month switcher */
+.month-switcher{display:flex;align-items:center;gap:8px;margin-bottom:14px}
+.month-switcher strong{font-size:16px;font-weight:700;letter-spacing:-.02em;min-width:150px;text-align:center}
+.pill.fixed-pill{padding:1px 7px;font-size:10.5px;vertical-align:1px}
+.check-label{display:flex;align-items:center;gap:9px;font-size:13px;font-weight:550;color:var(--text-2);cursor:pointer;min-height:32px}
+.check-label input{width:18px;height:18px;accent-color:var(--accent);flex:none}
+.cal-item.cancel{background:var(--warn-soft);color:var(--warn)}
+.cal-legend i.cancel{background:var(--warn)}
+.agenda-dot.cancel{background:var(--warn)}
+@media(max-width:820px){
+  .topbar{padding:calc(12px + env(safe-area-inset-top)) 16px 10px}
+  .topbar h1{font-size:20px}
+  .cal-item.cancel{background:var(--warn)}
+  .coming-row .due-pill{display:none}
+  .action-row .coming-amt{display:none}
+  .month-switcher strong{min-width:0}
+}
+
+.grid.two,.grid.two-even{align-items:start}

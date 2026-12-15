@@ -24,3 +24,11 @@ frontend-design (Anthropic), impeccable, web-design-guidelines (Vercel),
 emil-design-eng, brainstorming, systematic-debugging, test-driven-development,
 verification-before-completion (obra/superpowers). Use them for any UI/code change;
 screenshot-verify at 390px and 1280px before shipping.
+
+## Safe-to-spend + lifecycle (Dec 14, 2026 gap-analysis pass)
+- Hero is one number: safe to spend until payday, $/day sub-line, thin progress bar,
+  status pill from the same number; tap for the breakdown. One filled CTA max on Home,
+  only for a deadline inside ~48h.
+- Cancelling items are amber Needs-action rows, never normal charges in Coming up.
+- Coming-up rows: slim, grouped by day, hairline inset dividers, cap 4 + See all.
+- Sentence-case labels throughout; single-letter monograms; ~ prefix on approximate amounts.

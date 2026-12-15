@@ -6,12 +6,14 @@ Plain HTML/CSS/JS. No build step, no CDN dependencies — it works offline, from
 
 ## Features
 
-- **Dashboard** — monthly money picture, next-14-days renewals with countdowns, KPI cards, spending-by-category donut, paycheck-rule bars, alerts feed
-- **Subscriptions** — keep / decide later / cancel decisions, search, sort, filter, yearly costs, a savings calculator, and a **cancel guide** per service with steps + direct cancellation links (Claude, Spotify, Prime, Splice, Apple, Rocket Money…)
-- **Bills calendar** — month view with bills, subscriptions, and paydays; total due this month
-- **Spending** — category breakdown, month pacing vs budget, searchable transactions, add/delete transactions
-- **Insights** — automatic detection of price increases (Prime $7.53 → $15.06), unknown charges (the $7.37 Amazon one), redundant subscriptions (Rocket Money itself), duplicate Apple charges, and annual-fee reminders
-- **Settings** — editable budget-rule percentages, dark/light theme, JSON backup export, reset to seed data
+- **Safe to spend hero** — paycheck − savings rule (25% + 15%) − fixed charges due before payday − variable spending since last payday, with $/day, a status pill, and a tap-through breakdown. Negative shows "Over by $X", never clamped
+- **Dashboard** — needs-action cancel deadlines, next-14-days charges grouped by day, KPI cards (saved vs pending cancel savings), spending-by-category, paycheck-rule bars, alerts feed
+- **Subscriptions** — full cancellation lifecycle (active / trial / unsure / cancelling / cancelled) with deadline chips, a cancel checklist (open page → record confirmation → verify no charge), trial-end tracking, price history, search/sort/filter, and per-service cancel guides
+- **Bills calendar** — month view with bills, subscriptions, paydays, and cancel/trial deadlines; agenda list; total due this month
+- **Spending** — month switcher, variable-only categories (fixed bills never double-count), pacing vs budget, searchable transactions
+- **Insights** — price increases (Prime $7.53 → $15.06), unknown charges (the $7.37 Amazon one), redundant subscriptions, duplicate Apple charges, missed cancel deadlines, trial endings, annual fees
+- **Settings** — editable budget rule, dark/light theme, JSON backup **export + import** (with preview), calendar reminders (.ics with 3-day/1-day alarms), reset to seed
+- **Durable local data** — schema-versioned storage with migration (v1 → v2), persistent-storage request, backup-staleness banner, installable PWA with offline service worker
 - Fully responsive (sidebar on desktop, bottom nav on mobile), toast notifications, modal forms, add/edit/delete everything
 
 ## Run locally
