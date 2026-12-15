@@ -350,7 +350,7 @@ function donut(entries){
       stroke-dasharray="${Math.max(frac*C-2.5,0)} ${C}" stroke-dashoffset="${-off*C}" transform="rotate(-90 90 90)" stroke-linecap="butt"/>`;
   }).join("");
   return `<svg class="donut-svg" width="176" height="176" viewBox="0 0 180 180" role="img" aria-label="Spending by category">
-    <circle cx="90" cy="90" r="${R}" fill="none" stroke="var(--inset)" stroke-width="17"/>${segs}
+    <circle cx="90" cy="90" r="${R}" fill="none" stroke="var(--border-strong)" stroke-width="17" opacity=".55"/>${segs}
     <text x="90" y="85" text-anchor="middle" fill="var(--text-3)" font-size="10.5" font-weight="650" letter-spacing="1.2">THIS MONTH</text>
     <text x="90" y="112" text-anchor="middle" fill="var(--text)" font-family="Georgia,serif" font-size="27" font-weight="700" letter-spacing="-.5">${money0(total)}</text></svg>`;
 }
@@ -581,22 +581,22 @@ function renderDashboard(){
     <div class="tile"><div class="t">Food &amp; drink</div>
       <div><div class="big num">${money(food)}</div>
       <div class="foodbar"><i style="width:${Math.min(foodPct,100)}%"></i></div>
-      <small>${Math.round(foodPct)}% of your ${money0(funBudget)} fun budget, with ${daysLeftMonth} days to go</small></div></div>
+      <small>${Math.round(foodPct)}% of ${money0(funBudget)} fun budget · ${daysLeftMonth} days left</small></div></div>
     <div class="tile"><div class="t">Subscriptions</div>
       <div><div class="big num">${money(subs)}</div>
       <div class="subdots">${activeSubs().map((x,i)=>`<i style="background:${COLORS[i%COLORS.length]}"></i>`).join("")}</div>
-      <small>a month across ${activeSubs().length} services — ${money0(subs*12)} a year</small></div></div>
+      <small>${activeSubs().length} services · ${money0(subs*12)}/yr</small></div></div>
   </div>
   <h2 class="sec">Spending trend</h2>
   <div class="sub2">Variable spending, last 6 months — tap a bar</div>
   <div class="card">${barChart(trendData(6))}
-    <div class="chart-note">${spent>0?`${money0(spent)} so far in ${TODAY.toLocaleDateString("en-US",{month:"long"})}. Fixed bills aren't counted here.`:"Import a bank CSV in Spending and this chart comes alive."}
+    <div class="chart-note">${spent>0?`${money0(spent)} so far in ${TODAY.toLocaleDateString("en-US",{month:"long"})}. Fixed bills excluded.`:"Import a bank CSV in Spending and this chart comes alive."}
     <button class="see-all" onclick="go('spending')">Open Spending ${icon("chevR")}</button></div>
   </div>
   <div class="plan-strip">
     <button type="button" class="plan-btn" onclick="go('insights')">
       ${(state.goals||[]).length?ring(Math.min(...state.goals.map(g=>g.target?g.saved/g.target:0)),"#7d8560",62):ring(0,"#7d8560",62)}
-      <span><strong>Goals</strong><span>${(state.goals||[]).length?`${state.goals.length} sinking fund${state.goals.length===1?"":"s"} in progress`:"Save for annual fees, a little per paycheck"}</span></span>
+      <span><strong>Goals</strong><span>${(state.goals||[]).length?`${state.goals.length} sinking fund${state.goals.length===1?"":"s"} in progress`:"Annual fees, a little per paycheck"}</span></span>
     </button>
     <button type="button" class="plan-btn" onclick="go('insights')">
       <span class="avatar" style="--c:#c4704f">${icon("wallet")}</span>
@@ -655,7 +655,7 @@ function renderSubs(){
   <div class="card mb"><h2>Where subs money goes</h2><p class="sub">Monthly cost by service — tap a slice</p>
     <div class="donut-wrap">${donut(topCats(activeSubs().map(s=>[s.name,monthlyOf(s)]).sort((a,b)=>b[1]-a[1])))}
     <div class="legend">${topCats(activeSubs().map(s=>[s.name,monthlyOf(s)]).sort((a,b)=>b[1]-a[1]))
-      .map(([n,v],i)=>`<div><span class="dot" style="--c:${COLORS[i%COLORS.length]}"></span>${esc(n)}<b>${money0(v)}/mo</b></div>`).join("")}</div></div>
+      .map(([n,v],i)=>`<div><span class="dot" style="--c:${COLORS[i%COLORS.length]}"></span><span class="legend-name">${esc(n)}</span><b>${money0(v)}/mo</b></div>`).join("")}</div></div>
   </div>
   ${cancelling.length?`<div class="card cancelling-card mb"><div class="needs-head">${icon("scissors")}Cancelling</div>
     <div class="list">${needsAction().map(({sub:s,deadline,missed})=>`
@@ -891,29 +891,30 @@ function renderSpending(){
   const monthLabel=spendCursor.toLocaleDateString("en-US",{month:"long",year:"numeric"});
   const donutCats=topCats(cats);
   $("#view-spending").innerHTML=`
-  <div class="month-switcher">
-    <button class="icon-btn plain" onclick="moveSpend(-1)" aria-label="Previous month">${icon("chevL")}</button>
-    <strong>${monthLabel}</strong>
-    <button class="icon-btn plain" onclick="moveSpend(1)" aria-label="Next month" ${isCurrent?"disabled":""}>${icon("chevR")}</button>
-    ${isCurrent?"":'<button class="btn small ghost" onclick="spendCursor=new Date(TODAY.getFullYear(),TODAY.getMonth(),1);renderSpending()">This month</button>'}
-    <span class="spacer" style="flex:1"></span>
-    <button class="btn small primary" onclick="document.getElementById('csvFile').click()">${icon("upload")}Import bank CSV</button>
+  <div class="spend-head">
+    <div class="month-switcher">
+      <button class="icon-btn plain" onclick="moveSpend(-1)" aria-label="Previous month">${icon("chevL")}</button>
+      <strong>${monthLabel}</strong>
+      <button class="icon-btn plain" onclick="moveSpend(1)" aria-label="Next month" ${isCurrent?"disabled":""}>${icon("chevR")}</button>
+      ${isCurrent?"":'<button class="btn small ghost" onclick="spendCursor=new Date(TODAY.getFullYear(),TODAY.getMonth(),1);renderSpending()">This month</button>'}
+    </div>
+    <button class="btn small primary spend-import" onclick="document.getElementById('csvFile').click()">${icon("upload")}Import bank CSV</button>
     <input type="file" id="csvFile" accept=".csv,text/csv" hidden onchange="importCSV(this)">
   </div>
   ${queueHtml()}
   <div class="grid two-even mb">
     <div class="card"><h2>Where it went</h2><p class="sub">${monthLabel} · ${money0(total)} variable</p>
       ${cats.length?`<div class="donut-wrap">${donut(donutCats)}<div class="legend">
-        ${donutCats.map(([n,v],i)=>`<div><span class="dot" style="--c:${COLORS[i%COLORS.length]}"></span>${esc(n)}<span class="pct">${total?Math.round(v/total*100):0}%</span><b>${money0(v)}</b></div>`).join("")}
+        ${donutCats.map(([n,v],i)=>`<div><span class="dot" style="--c:${COLORS[i%COLORS.length]}"></span><span class="legend-name">${esc(n)}</span><span class="pct">${total?Math.round(v/total*100):0}%</span><b>${money0(v)}</b></div>`).join("")}
       </div></div>`:emptyState("receipt","No spending this month","Import a Capital One or Chase CSV, or add a transaction below.")}
     </div>
-    <div class="card"><h2>6-month trend</h2><p class="sub">Pacing to ${money0(pace)}${isCurrent?` · essentials+fun budget ${money0(essentials+fun)}`:""}</p>
+    <div class="card"><h2>6-month trend</h2><p class="sub">Pacing to ${money0(pace)}${isCurrent?` · budget ${money0(essentials+fun)}`:""}</p>
       ${barChart(trendData(6,spendCursor))}
-      <div class="chart-note">Tap a bar for the month total. Fixed bills excluded.</div>
+      <div class="chart-note">Tap a bar for its total. Fixed bills excluded.</div>
     </div>
   </div>
   <div class="grid two">
-    <div class="card"><h2>Budgets</h2><p class="sub">Tap a category to set its limit. The tick mark is month pace — bar past it means spending fast.</p>
+    <div class="card"><h2>Budgets</h2><p class="sub">Tap a category to set its limit. Tick = month pace.</p>
       ${budgetsHtml(spendCursor)}
     </div>
     <div class="card"><div class="card-head"><h2>Transactions</h2>
@@ -982,7 +983,7 @@ function renderInsights(){
     <div class="card kpi"><span class="label">Biggest sub</span><div class="value">${claude?money0(yearlyOf(claude))+"<small>/yr</small>":"—"}</div><span class="delta">${claude?esc(claude.name):""}</span></div>
     <div class="card kpi savings"><span class="label">Cancel savings</span><div class="value pos">${moneyHTML(savedSaveM())}<small>/mo saved</small></div><span class="delta">${money(pendingSaveM())}/mo pending verification</span></div>
   </div>
-  <div class="card"><h2>What Booper noticed</h2><p class="sub">Duplicates, price hikes, unknown charges, deadlines — from your tracked data.</p>
+  <div class="card"><h2>What Booper noticed</h2><p class="sub">Duplicates, price hikes, unknown charges, deadlines.</p>
     ${al.map(alertHtml).join("")||emptyState("party","All clean","Nothing suspicious. Your subscriptions are in good shape.")}
   </div>
   ${goalsHtml()}
@@ -1173,7 +1174,7 @@ function deleteItem(kind,id){
 
 /* ===== Charts (hand-drawn SVG, data-driven, honest empty states) ===== */
 function chartTip(label){toast(label)}
-function barChart(data,{h=150,fmt=money0,empty="No data yet"}={}){
+function barChart(data,{h=132,fmt=money0,empty="No data yet"}={}){
   const max=Math.max(0,...data.map(d=>Math.abs(d.value)));
   if(!max)return emptyState("chart",empty,"Add transactions and this chart fills in.");
   const W=340,bw=W/data.length;
@@ -1182,14 +1183,16 @@ function barChart(data,{h=150,fmt=money0,empty="No data yet"}={}){
     const x=i*bw+bw*.18,y=h-24-bh,w=bw*.64;
     return `<g class="chart-bar" onclick="chartTip('${esc(d.label)}: ${fmt(d.value)}')" role="button" aria-label="${esc(d.label)} ${fmt(d.value)}">
       <title>${esc(d.label)}: ${fmt(d.value)}</title>
-      <rect x="${x}" y="${y}" width="${w}" height="${bh}" rx="7" fill="${d.color||COLORS[i%COLORS.length]}" style="transform-origin:${x+w/2}px ${h-24}px"/>
-      <text x="${x+w/2}" y="${y-6}" text-anchor="middle" class="chart-val">${d.value?fmt(d.value):""}</text>
+      <rect class="chart-track" x="${x}" y="${h-24-(h-44)}" width="${w}" height="${h-44}" rx="7"/>
+      ${d.value?`<rect x="${x}" y="${y}" width="${w}" height="${bh}" rx="7" fill="${d.color||COLORS[i%COLORS.length]}" style="transform-origin:${x+w/2}px ${h-24}px"/>`:""}
+      <text x="${x+w/2}" y="${d.value?y-6:h-30}" text-anchor="middle" class="${d.value?"chart-val":"chart-lab"}">${fmt(d.value)}</text>
       <text x="${x+w/2}" y="${h-6}" text-anchor="middle" class="chart-lab">${esc(d.label)}</text></g>`;
   }).join("");
-  return `<svg class="chart-svg" viewBox="0 0 ${W} ${h}" role="img" aria-label="Bar chart">${bars}
-    <line x1="0" y1="${h-24}" x2="${W}" y2="${h-24}" stroke="var(--line)" stroke-width="1.5"/></svg>`;
+  const grid=[.25,.5,.75,1].map(f=>`<line class="chart-grid" x1="0" y1="${h-24-f*(h-44)}" x2="${W}" y2="${h-24-f*(h-44)}"/>`).join("");
+  return `<svg class="chart-svg" viewBox="0 0 ${W} ${h}" role="img" aria-label="Bar chart">${grid}${bars}
+    <line x1="0" y1="${h-24}" x2="${W}" y2="${h-24}" stroke="var(--border-strong)" stroke-width="1.5"/></svg>`;
 }
-function stackedChart(data,{h=160}={}){ /* data: {label, parts:[{value,color,name}]} */
+function stackedChart(data,{h=140}={}){ /* data: {label, parts:[{value,color,name}]} */
   const totals=data.map(d=>d.parts.reduce((a,p)=>a+p.value,0));
   const max=Math.max(0,...totals);
   if(!max)return emptyState("chart","Nothing scheduled","Add bills or subscriptions to see the months ahead.");
@@ -1201,28 +1204,29 @@ function stackedChart(data,{h=160}={}){ /* data: {label, parts:[{value,color,nam
       return `<rect x="${x}" y="${y}" width="${w}" height="${Math.max(sh-2,0)}" rx="5" fill="${p.color}"><title>${esc(d.label)} ${esc(p.name)}: ${money0(p.value)}</title></rect>`;
     }).join("");
     return `<g class="chart-bar" onclick="chartTip('${esc(d.label)}: ${money0(totals[i])} due')" role="button" aria-label="${esc(d.label)} ${money0(totals[i])}">
-      ${segs}<text x="${x+w/2}" y="${y-6}" text-anchor="middle" class="chart-val">${money0(totals[i])}</text>
+      <rect class="chart-track" x="${x}" y="${h-24-(h-48)}" width="${w}" height="${h-48}" rx="7"/>${segs}<text x="${x+w/2}" y="${y-6}" text-anchor="middle" class="chart-val">${money0(totals[i])}</text>
       <text x="${x+w/2}" y="${h-6}" text-anchor="middle" class="chart-lab">${esc(d.label)}</text></g>`;
   }).join("");
-  return `<svg class="chart-svg" viewBox="0 0 ${W} ${h}" role="img" aria-label="Stacked bar chart">${bars}
-    <line x1="0" y1="${h-24}" x2="${W}" y2="${h-24}" stroke="var(--line)" stroke-width="1.5"/></svg>`;
+  const grid=[.25,.5,.75,1].map(f=>`<line class="chart-grid" x1="0" y1="${h-24-f*(h-48)}" x2="${W}" y2="${h-24-f*(h-48)}"/>`).join("");
+  return `<svg class="chart-svg" viewBox="0 0 ${W} ${h}" role="img" aria-label="Stacked bar chart">${grid}${bars}
+    <line x1="0" y1="${h-24}" x2="${W}" y2="${h-24}" stroke="var(--border-strong)" stroke-width="1.5"/></svg>`;
 }
 function gaugeArc(pct,label){
   const p=Math.max(0,Math.min(pct,1)),R=64,C=Math.PI*R;
   return `<svg class="gauge-svg" viewBox="0 0 160 92" role="img" aria-label="${esc(label)} ${Math.round(pct*100)}%">
-    <path d="M16 84 A64 64 0 0 1 144 84" fill="none" stroke="var(--inset)" stroke-width="15" stroke-linecap="round"/>
-    <path class="gauge-arc" d="M16 84 A64 64 0 0 1 144 84" fill="none" stroke="${pct>1?"var(--neg)":"var(--olive)"}" stroke-width="15" stroke-linecap="round"
-      stroke-dasharray="${p*C} ${C}"/>
+    <path d="M16 84 A64 64 0 0 1 144 84" fill="none" stroke="var(--border-strong)" stroke-width="15" stroke-linecap="round" opacity=".65"/>
+    ${p>0?`<path class="gauge-arc" d="M16 84 A64 64 0 0 1 144 84" fill="none" stroke="${pct>1?"var(--neg)":"var(--olive)"}" stroke-width="15" stroke-linecap="round"
+      stroke-dasharray="${Math.max(p*C,1)} ${C}"/>`:""}
     <text x="80" y="66" text-anchor="middle" class="gauge-val">${Math.round(pct*100)}%</text>
     <text x="80" y="84" text-anchor="middle" class="chart-lab">${esc(label)}</text></svg>`;
 }
 function ring(pct,color="#c4704f",size=76){
   const p=Math.max(0,Math.min(pct,1)),R=30,C=2*Math.PI*R;
   return `<svg class="ring-svg" width="${size}" height="${size}" viewBox="0 0 76 76" role="img" aria-label="${Math.round(pct*100)}% funded">
-    <circle cx="38" cy="38" r="${R}" fill="none" stroke="var(--inset)" stroke-width="9"/>
-    <circle class="ring-arc" cx="38" cy="38" r="${R}" fill="none" stroke="${color}" stroke-width="9" stroke-linecap="round"
-      stroke-dasharray="${p*C} ${C}" transform="rotate(-90 38 38)"/>
-    <text x="38" y="44" text-anchor="middle" class="ring-val">${Math.round(pct*100)}%</text></svg>`;
+    <circle cx="38" cy="38" r="${R}" fill="none" stroke="var(--border-strong)" stroke-width="9" opacity=".65"/>
+    ${p>0?`<circle class="ring-arc" cx="38" cy="38" r="${R}" fill="none" stroke="${color}" stroke-width="9" stroke-linecap="round"
+      stroke-dasharray="${Math.max(p*C,1)} ${C}" transform="rotate(-90 38 38)"/>`:""}
+    <text x="38" y="38" text-anchor="middle" dominant-baseline="central" class="ring-val">${Math.round(pct*100)}%</text></svg>`;
 }
 function lineChart(points,{h=150}={}){ /* points: {label,value} */
   if(points.length<2)return emptyState("trending","One snapshot so far","Tap “Save snapshot” monthly and your net-worth line grows here.");
@@ -1618,7 +1622,7 @@ function goalSuggestions(){
 function goalsHtml(){
   const goals=state.goals||[],sug=goalSuggestions();
   return `<div class="card mt"><div class="card-head"><div><h2>Goals</h2>
-    <p class="sub">Sinking funds — set a little aside each paycheck so annual fees never surprise you.</p></div>
+    <p class="sub">A little per paycheck, so annual fees never surprise you.</p></div>
     <button class="btn small primary right" onclick="editGoal()">${icon("plus")}Add goal</button></div>
     ${goals.length?`<div class="goal-grid">${goals.map(g=>{
       const pct=g.target?g.saved/g.target:0,left=Math.max(g.target-g.saved,0);

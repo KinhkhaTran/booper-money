@@ -84,3 +84,16 @@ Full audit: `docs/audit-2026-12-14.md`. Shipped in response, same F2 system:
   snapshots. v2 data migrates in place.
 - Backend call: stay static + CSV now; Supabase sync phase 2; Plaid phase 3
   (needs server for secrets). See audit doc.
+
+## Mobile density pass (Dec 14, 2026 screenshots)
+- Spending month switcher and Import CSV are separate rows on mobile;
+  donut stacks above a full-width grid legend (name one line + ellipsis,
+  % and amount right-aligned) instead of squeezing side-by-side.
+- Goal/gauge rings: visible track, no round-cap dot at 0%, % centered.
+- Tighter mobile type/spacing (16px gutters, 16px card padding, smaller
+  headings/tiles/KPIs), shorter tile/card copy; subs filter segmented
+  wraps instead of spilling offscreen.
+- Sticky header: near-opaque + shadow + 20px fade strip below so cards
+  dissolve under it; page bottom padding 150px + safe-area clears the
+  floating nav. Bar charts: shorter, dashed gridlines, faint full-height
+  tracks + $0 labels so empty months read intentional.
