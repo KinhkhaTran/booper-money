@@ -517,6 +517,18 @@ function renderDashboard(){
     ["Safe",Math.max(s.safe,0)/s.paycheck*100,"#d9a441"]];
   const segTotal=seg.reduce((a,[,v])=>a+v,0)||1;
   const heroNum=moneyHTML(Math.abs(s.safe)).replace("$",'<span class="dollar">$</span>');
+  /* Ticker marquee: one sequence of stats, repeated so each half of the
+     track is wider than the pill; CSS slides the track -50% and loops. */
+  const tickSeq=(hidden)=>`<div class="ticker-seq"${hidden?' aria-hidden="true"':""}>${[
+    `PAYCHECK <b class="o num">${money(s.paycheck)}</b>`,
+    `SUBS <b class="y num">${money(subs)}/mo</b>`,
+    `SAVING <b class="c">${s.savingsPct}%</b>`,
+    `${over?"OVER":"SAFE"} <b class="o num">${money(Math.abs(s.perDay))}/day</b>`,
+    `NEXT PAYDAY <b class="y">${dfmt(s.nextPayday)}</b>`,
+    `BILLS <b class="c num">${money0(bills)}/mo</b>`,
+    `FOOD <b class="o num">${money0(food)}</b> this month`,
+  ].map(t=>`<span class="tick">${t}</span><span class="tick-sep" aria-hidden="true">✦</span>`).join("")}</div>`;
+  const tickGroup=(hidden)=>`<div class="ticker-group"${hidden?' aria-hidden="true"':""}>${tickSeq(hidden)}${tickSeq(true)}</div>`;
   /* One thing to do: nearest cancel deadline / trial end */
   const action=needsAction().find(n=>!n.sub.cancel?.doneAt)
     ||state.subs.filter(x=>x.status==="trial"&&x.trialEndsAt)
@@ -534,7 +546,7 @@ function renderDashboard(){
     <span class="splitlab">${seg.map(([l,,c])=>`<span><i style="background:${c}"></i>${l}</span>`).join("")}</span>
     <span class="paynote">From your ${money(s.paycheck)} paycheck · ${money0(s.variable)} spent since ${dfmt(s.lastPayday)} · ${money0(s.fixed)} fixed still due</span>
   </button>
-  <div class="ticker"><span>PAYCHECK <b class="o num">${money(s.paycheck)}</b></span><span>SUBS <b class="y num">${money(subs)}/mo</b></span><span>SAVING <b class="c">${s.savingsPct}%</b></span></div>
+  <div class="ticker"><div class="ticker-track">${tickGroup(false)}${tickGroup(true)}</div></div>
   ${action?`<h2 class="sec">One thing to do</h2>
   <div class="sub2">${action.missed?"Deadline missed —":"Before"} ${dparse(action.deadline).toLocaleDateString("en-US",{weekday:"long",month:"short",day:"numeric"})}</div>
   <div class="action-card"><span class="tag">Saves ${money0(yearlyOf(action.sub))} a year</span>
@@ -1123,7 +1135,8 @@ function deleteItem(kind,id){
 /* ---------- Shell ---------- */
 const TITLES={dashboard:"Dashboard",subs:"Subscriptions",bills:"Bills",spending:"Spending",insights:"Insights",settings:"Settings"};
 const RENDER={dashboard:renderDashboard,subs:renderSubs,bills:renderBills,spending:renderSpending,insights:renderInsights,settings:renderSettings};
-function go(v){view=v;render();window.scrollTo({top:0,behavior:reducedMotion?"auto":"smooth"})}
+function go(v){view=v;render();$("#bottomNav")?.classList.remove("nav-hidden");
+  window.scrollTo({top:0,behavior:reducedMotion?"auto":"smooth"})}
 function updateBadges(){
   const sb=$("#navSubBadge"),ib=$("#navInsightBadge");
   if(sb)sb.textContent=state.subs.length;
@@ -1144,6 +1157,27 @@ function applyTheme(){
 function toggleTheme(){state.theme=state.theme==="dark"?"light":"dark";save(false);applyTheme();if(view==="settings")renderSettings()}
 $$("[data-icon]").forEach(el=>el.innerHTML=icon(el.dataset.icon).replace(/^<span class="ic " aria-hidden="true">|<\/span>$/g,""));
 $$("#nav button,#bottomNav button").forEach(b=>b.onclick=()=>go(b.dataset.view));
+/* Auto-hiding bottom nav: slides away scrolling down, returns scrolling
+   up, and always shows near the top/bottom of the page. */
+(function initAutoHideNav(){
+  const nav=$("#bottomNav");if(!nav)return;
+  let anchor=window.scrollY,ticking=false;
+  const show=()=>nav.classList.remove("nav-hidden");
+  function update(){
+    ticking=false;
+    const y=Math.max(0,window.scrollY);
+    const max=document.documentElement.scrollHeight-window.innerHeight;
+    if(y<=72||max<=0||max-y<=24){show();anchor=y;return}
+    const dy=y-anchor;
+    if(dy>10&&y>96){nav.classList.add("nav-hidden");anchor=y}
+    else if(dy<-10){show();anchor=y}
+  }
+  window.addEventListener("scroll",()=>{
+    if(!ticking){ticking=true;requestAnimationFrame(update)}
+  },{passive:true});
+  nav.addEventListener("focusin",show);
+  window.addEventListener("resize",()=>{anchor=window.scrollY;show()},{passive:true});
+})();
 $("#settingsBtn").onclick=()=>go("settings");
 $("#quickAdd").onclick=()=>openModal("Add something",`<div class="quick-add">
   <button onclick="closeModal();editItem('sub')"><span class="qa-icon">${icon("refresh")}</span><span>Subscription<small>Recurring service you pay for</small></span><span class="chev">${icon("chevR")}</span></button>
