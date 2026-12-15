@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0f14">
+<title>Booper Money — Subscriptions, bills & budget</title>
+<meta name="description" content="Booper Money: track subscriptions, bills, spending and your budget rule in one polished dashboard.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='46' fill='%2322c55e'/%3E%3Ctext x='50' y='66' font-size='52' text-anchor='middle' font-family='Arial' font-weight='bold' fill='%230b0f14'%3EB%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand"><div class="brand-mark">B</div><div><strong>Booper Money</strong><span>Your money, handled.</span></div></div>
+    <nav class="nav" id="nav" aria-label="Primary">
+      <button data-view="dashboard" class="active"><span>◈</span>Dashboard</button>
+      <button data-view="subs"><span>↻</span>Subscriptions</button>
+      <button data-view="bills"><span>▦</span>Bills calendar</button>
+      <button data-view="spending"><span>◔</span>Spending</button>
+      <button data-view="insights"><span>✦</span>Insights</button>
+      <button data-view="settings"><span>⚙</span>Settings</button>
+    </nav>
+    <div class="side-card">
+      <span class="eyebrow">Next payday</span>
+      <strong id="sidePayday">Dec 25</strong>
+      <p>Capital One payroll<br>$3,193.14 biweekly</p>
+    </div>
+    <p class="side-foot">Data stays in your browser.<br>No bank login. No tracking.</p>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div>
+        <p class="eyebrow" id="todayLabel">Monday, December 14, 2026</p>
+        <h1 id="viewTitle">Dashboard</h1>
+      </div>
+      <div class="top-actions">
+        <button class="icon-btn" id="themeBtn" aria-label="Toggle theme">☾</button>
+        <button class="btn primary" id="quickAdd">+ Add</button>
+      </div>
+    </header>
+
+    <section id="view-dashboard" class="view active"></section>
+    <section id="view-subs" class="view"></section>
+    <section id="view-bills" class="view"></section>
+    <section id="view-spending" class="view"></section>
+    <section id="view-insights" class="view"></section>
+    <section id="view-settings" class="view"></section>
+
+    <footer class="foot">Booper Money · Built for Kinhkha · Seeded Dec 14, 2026 · Edit anything — changes save automatically on this device.</footer>
+  </main>
+</div>
+
+<nav class="bottom-nav" id="bottomNav" aria-label="Mobile">
+  <button data-view="dashboard" class="active"><span>◈</span>Home</button>
+  <button data-view="subs"><span>↻</span>Subs</button>
+  <button data-view="bills"><span>▦</span>Bills</button>
+  <button data-view="spending"><span>◔</span>Spend</button>
+  <button data-view="insights"><span>✦</span>Insights</button>
+  <button data-view="settings"><span>⚙</span>More</button>
+</nav>
+
+<div class="modal-backdrop" id="modalBackdrop" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-head"><h2 id="modalTitle">Modal</h2><button class="icon-btn" id="modalClose" aria-label="Close">✕</button></div>
+    <div id="modalBody"></div>
+  </div>
+</div>
+<div class="toast-wrap" id="toastWrap" aria-live="polite"></div>
+
+<script src="app.js"></script>
+</body>
+</html>
